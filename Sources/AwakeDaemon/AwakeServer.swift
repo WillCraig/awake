@@ -1,0 +1,226 @@
+import AwakeCore
+import Dispatch
+import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+public final class AwakeServer: @unchecked Sendable {
+    public let locations: AwakeLocations
+    private let engine: HoldEngine
+    private let prober: WatchedFileProber
+    private let processes = SystemProcessTable()
+    private var listenFD: Int32 = -1
+    private var wakeRead: Int32 = -1
+    private var wakeWrite: Int32 = -1
+    private let stopLock = NSLock()
+    private var stop = false
+    private let finished = DispatchSemaphore(value: 0)
+    private var lastTick = Date.distantPast
+    #if os(macOS)
+    private let macWatch = MacActivityWatch()
+    #endif
+
+    public init(locations: AwakeLocations, backend: (any PowerAssertionBackend)? = nil) throws {
+        self.locations = locations
+        if unixSocketAccepts(locations.socketPath) {
+            throw AwakeFailure.usage("awake serve is already running at \(locations.socketPath)")
+        }
+        prober = WatchedFileProber()
+        let clock = SystemClock()
+        let now = clock.now()
+        let store = try StateStore(directory: locations.directory)
+        engine = try HoldEngine(
+            backend: backend ?? makePowerBackend(),
+            processes: processes,
+            files: prober,
+            apps: makeAppListing(),
+            store: store,
+            clock: clock,
+            identity: DaemonIdentity(
+                pid: Int32(ProcessInfo.processInfo.processIdentifier),
+                version: Policy.productVersion,
+                startedAt: now.wall,
+                socketPath: locations.socketPath
+            )
+        )
+    }
+
+    public func run() throws {
+        try listen()
+        #if os(macOS)
+        let thread = Thread { [self] in
+            self.pollUntilStopped()
+            self.finished.signal()
+        }
+        thread.name = "awake.serve"
+        thread.start()
+        macWatch.startObserving { [self] in self.wake() }
+        RunLoop.main.run()
+        #else
+        pollUntilStopped()
+        #endif
+    }
+
+    public func startForTests() throws {
+        try listen()
+        let thread = Thread { [self] in
+            self.pollUntilStopped()
+            self.finished.signal()
+        }
+        thread.start()
+        for _ in 0..<50 where !FileManager.default.fileExists(atPath: locations.socketPath) {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+    }
+
+    public func stopForTests() {
+        requestStop()
+        _ = finished.wait(timeout: .now() + 5)
+    }
+
+    private func listen() throws {
+        var pipes = [Int32](repeating: 0, count: 2)
+        let opened = pipes.withUnsafeMutableBufferPointer { buffer in
+            pipe(buffer.baseAddress)
+        }
+        if opened != 0 {
+            throw AwakeFailure.usage("could not open the wake pipe")
+        }
+        wakeRead = pipes[0]
+        wakeWrite = pipes[1]
+        listenFD = try bindUnixSocket(locations.socketPath)
+    }
+
+    private func pollUntilStopped() {
+        while !isStopped {
+            #if os(macOS)
+            macWatch.sync(paths: engine.activeFilePaths(), prober: prober)
+            #endif
+            var fds = [
+                pollfd(fd: listenFD, events: Int16(POLLIN), revents: 0),
+                pollfd(fd: wakeRead, events: Int16(POLLIN), revents: 0),
+            ]
+            let ready = fds.withUnsafeMutableBufferPointer { buffer in
+                poll(buffer.baseAddress, nfds_t(buffer.count), 200)
+            }
+            if ready < 0 {
+                if errno == EINTR { continue }
+                break
+            }
+            if fds[1].revents != 0 {
+                var junk = [UInt8](repeating: 0, count: 32)
+                _ = junk.withUnsafeMutableBytes { read(wakeRead, $0.baseAddress, $0.count) }
+                if isStopped { break }
+            }
+            if fds[0].revents & Int16(POLLIN) != 0 {
+                acceptOne()
+            }
+            if Date().timeIntervalSince(lastTick) >= 1 {
+                lastTick = Date()
+                do {
+                    for event in try engine.tick() {
+                        log("hold \(event.id.uuidString) \(event.state.rawValue) \(event.detail)")
+                    }
+                } catch {
+                    log("tick failed: \(error)")
+                }
+            }
+        }
+        shutdownSocket()
+    }
+
+    private func acceptOne() {
+        let client = accept(listenFD, nil, nil)
+        if client < 0 { return }
+        defer { close(client) }
+        setReceiveTimeout(client, seconds: 5)
+        guard let peer = peerOf(client, processes: processes) else {
+            respond(client, failure: .usage("could not read peer credentials"))
+            return
+        }
+        if peer.uid != UInt32(getuid()) {
+            close(client)
+            return
+        }
+        do {
+            let line = try readLine(client)
+            let request = try decodeRequest(line)
+            let data = try handle(request, peer: peer)
+            try writeAll(client, data: data + Data([10]))
+        } catch let failure as AwakeFailure {
+            respond(client, failure: failure)
+        } catch {
+            respond(client, failure: .usage("malformed request"))
+        }
+    }
+
+    private func handle(_ request: ClientRequest, peer: PeerCredential) throws -> Data {
+        let zone = TimeZone.current
+        switch request {
+        case .create(let command):
+            let outcome = try engine.create(command, peer: peer)
+            log("hold \(outcome.hold.id.uuidString) created \(outcome.hold.owner): \(outcome.hold.reason)")
+            return try encodeCreate(outcome, timeZone: zone)
+        case .release(let selector):
+            let ids = try engine.release(selector)
+            log("released \(ids.map(\.uuidString).joined(separator: ", "))")
+            return try encodeRelease(ids, timeZone: zone)
+        case .heartbeat(let id):
+            let hold = try engine.heartbeat(id: id)
+            return try encodeHold(hold, timeZone: zone)
+        case .status:
+            return try encodeStatus(engine.status(), timeZone: zone)
+        }
+    }
+
+    private func respond(_ fd: Int32, failure: AwakeFailure) {
+        guard let data = try? encodeFailure(failure, timeZone: .current) else { return }
+        try? writeAll(fd, data: data + Data([10]))
+    }
+
+    private func requestStop() {
+        stopLock.lock()
+        stop = true
+        stopLock.unlock()
+        wake()
+    }
+
+    private var isStopped: Bool {
+        stopLock.lock()
+        defer { stopLock.unlock() }
+        return stop
+    }
+
+    private func wake() {
+        var byte: UInt8 = 1
+        if wakeWrite >= 0 {
+            _ = withUnsafePointer(to: &byte) { write(wakeWrite, $0, 1) }
+        }
+    }
+
+    private func shutdownSocket() {
+        if listenFD >= 0 {
+            close(listenFD)
+            listenFD = -1
+        }
+        if wakeRead >= 0 { close(wakeRead); wakeRead = -1 }
+        if wakeWrite >= 0 { close(wakeWrite); wakeWrite = -1 }
+        _ = locations.socketPath.withCString { unlink($0) }
+    }
+
+    private func log(_ message: String) {
+        let line = Data("awake: \(message)\n".utf8)
+        FileHandle.standardError.write(line)
+    }
+}
+
+func makeAppListing() -> any AppListing {
+    #if os(macOS)
+    return WorkspaceAppListing()
+    #else
+    return EmptyAppListing()
+    #endif
+}
