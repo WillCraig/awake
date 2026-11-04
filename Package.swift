@@ -1,9 +1,9 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// One package for the whole product. M0 is the core, the assertion backend,
-// and `awake serve`. M1 adds `awake-daemon` and the LaunchAgent plist.
-// AwakeMCP and AwakeApp stay free of the MCP SDK and AppKit so Linux builds.
+// One package for the whole product. M0 is the core and `awake serve`.
+// M1 adds `awake-daemon` and the LaunchAgent plist. M2 adds the menu bar
+// executable. SwiftUI stays in Sources/AwakeMenu behind `os(macOS)`.
 // `awake install` is the only path that can call SMAppService.register().
 let package = Package(
     name: "awake",
@@ -13,6 +13,7 @@ let package = Package(
     products: [
         .executable(name: "awake", targets: ["awake"]),
         .executable(name: "awake-daemon", targets: ["awake-daemon"]),
+        .executable(name: "Awake", targets: ["Awake"]),
         .library(name: "AwakeCore", targets: ["AwakeCore"]),
         .library(name: "AwakeAssertions", targets: ["AwakeAssertions"]),
         .library(name: "AwakeDaemon", targets: ["AwakeDaemon"]),
@@ -67,7 +68,26 @@ let package = Package(
             name: "AwakeMCP",
             dependencies: ["AwakeCore"]
         ),
-        .target(name: "AwakeApp"),
+        .target(name: "AwakeApp", dependencies: ["AwakeCore"]),
+        .executableTarget(
+            name: "Awake",
+            dependencies: ["AwakeApp", "AwakeCore", "AwakeDaemon"],
+            path: "Sources/AwakeMenu",
+            exclude: ["Info.plist"],
+            linkerSettings: [
+                .linkedFramework("SwiftUI", .when(platforms: [.macOS])),
+                .linkedFramework("AppKit", .when(platforms: [.macOS])),
+                .unsafeFlags(
+                    [
+                        "-Xlinker", "-sectcreate",
+                        "-Xlinker", "__TEXT",
+                        "-Xlinker", "__info_plist",
+                        "-Xlinker", "Sources/AwakeMenu/Info.plist",
+                    ],
+                    .when(platforms: [.macOS])
+                ),
+            ]
+        ),
         .testTarget(
             name: "AwakeCoreTests",
             dependencies: ["AwakeCore"]
@@ -79,6 +99,10 @@ let package = Package(
         .testTarget(
             name: "AwakeCLITests",
             dependencies: ["awake", "AwakeCore"]
+        ),
+        .testTarget(
+            name: "AwakeAppTests",
+            dependencies: ["AwakeApp", "AwakeCore"]
         ),
     ]
 )
