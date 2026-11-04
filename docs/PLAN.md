@@ -30,7 +30,7 @@
 6. [MCP server](#6-mcp-server)
 7. [Skill draft](#7-skill-draft)
 8. [Packaging and signing](#8-packaging-and-signing)
-9. [Lid closed](#9-lid-closed)
+9. [Possible later features](#9-possible-later-features)
 10. [Permission prompts](#10-permission-prompts)
 11. [Testing](#11-testing)
 12. [Milestones](#12-milestones)
@@ -55,12 +55,11 @@ End conditions:
 | While an app is running | No running app has that bundle id. |
 | While a download or file is changing | The path has been quiet for the settle window. Defined in [§3.8](#38-while-a-file-is-still-changing). |
 
-Two toggles, off unless asked:
+One toggle, off unless asked:
 
 - **Display.** Also keep the panel from idle-dimming.
-- **Lid closed.** Recorded on the hold. v1 does not implement it. [§9](#9-lid-closed) says what is actually possible.
 
-awake does not change `pmset` settings in v1. `SleepDisabled` stays `0`.
+awake does not change `pmset` settings in v1. `SleepDisabled` stays `0`. Keeping the Mac awake with the lid closed is not a v1 mode; see [§9](#9-possible-later-features).
 
 ---
 
@@ -103,14 +102,14 @@ Do **not** set `kIOPMAssertionOnBehalfOfPID`. `caffeinate -w` uses that so power
 
 | Type | Why it is out |
 | --- | --- |
-| `PreventSystemSleep` | Current `IOPMLib.h` marks `kIOPMAssertionTypePreventSystemSleep` deprecated since 10.9 and says it is not supported. `caffeinate -s` still requests that string, and its man page says the assertion is valid only on AC power. It is not the lid-close override. See [§9](#9-lid-closed). |
+| `PreventSystemSleep` | Current `IOPMLib.h` marks `kIOPMAssertionTypePreventSystemSleep` deprecated since 10.9 and says it is not supported. `caffeinate -s` still requests that string, and its man page says the assertion is valid only on AC power. It is not a lid-close override. See [§9](#9-possible-later-features). |
 | `NoIdleSleepAssertion`, `NoDisplaySleepAssertion` | Deprecated since 10.7. Aliases of the PreventUserIdle types. |
 | `PreventDiskIdle` (`caffeinate -m`) | Keeps disks from spinning down. A download does not need it, and it costs battery. Out of v1. |
 | `NetworkClientActive` | For serving remote network clients, AC-oriented. We are not a network server. |
 
 ### 2.4 Mode to assertion map
 
-The end condition and the toggles are orthogonal. Every mode in the left column, while the hold is active, requests `PreventUserIdleSystemSleep`. `--display` adds `PreventUserIdleDisplaySleep` plus one `IOPMAssertionDeclareUserActivity`. `--lid-closed` adds no IOKit type in v1; the request is refused ([§9](#9-lid-closed)).
+The end condition and the display toggle are orthogonal. Every mode in the left column, while the hold is active, requests `PreventUserIdleSystemSleep`. `--display` adds `PreventUserIdleDisplaySleep` plus one `IOPMAssertionDeclareUserActivity`.
 
 | Mode | End condition | Hard ceiling |
 | --- | --- | --- |
@@ -150,7 +149,6 @@ Directory mode `0700`, file mode `0600`. Write to a temp file in the same direct
       "interactive": false,
       "mode": { "type": "duration", "seconds": 7200, "until": "2026-11-04T16:22:00-05:00" },
       "display": false,
-      "lidClosed": { "requested": false, "active": false, "refusedReason": null },
       "createdAt": "2026-11-04T14:22:00-05:00",
       "hardExpiresAt": "2026-11-04T16:22:00-05:00",
       "lease": { "required": false, "seconds": 0, "expiresAt": null },
@@ -175,7 +173,6 @@ Directory mode `0700`, file mode `0600`. Write to a temp file in the same direct
 | `interactive` | True only for holds the menu bar creates. False for CLI and MCP. |
 | `mode` | One of the objects in [§5.4](#54-json-schema). |
 | `display` | Boolean. |
-| `lidClosed` | Request flag plus `active` and `refusedReason`. In v1 `active` is always false. |
 | `createdAt` | Wall time, ISO-8601 with offset. |
 | `hardExpiresAt` | Wall time. Null only when `interactive` is true. The monotonic deadline is stored beside it in memory (`createdMonotonic + cap`) so setting the clock back cannot extend a hold. The JSON field is what humans read. |
 | `lease` | Heartbeat. `required: false` means a missed heartbeat does not release the hold. |
@@ -274,7 +271,7 @@ IOKit assertions are owned by the creating process. Apple's IOKit Power Manageme
 
 That is the behavior we want. `SIGKILL` on the daemon drops `PreventUserIdleSystemSleep` immediately. `pmset -g assertions` no longer lists that pid. LaunchAgent `KeepAlive` starts the daemon again and [§3.5](#35-restart) decides which holds return. The gap is a few seconds in the safe direction: the Mac may idle-sleep, it will not stay awake with no process left to explain why.
 
-`pmset disablesleep` does the opposite. It is a setting, it survives process death and reboot, and it has no owner. v1 does not touch it.
+v1 does not call `pmset`. A global sleep switch would survive the crash and would have to be put back on purpose. That difference is why lid-closed mode stays out of this release ([§9](#9-possible-later-features)).
 
 The menu bar app dying does nothing to assertions. It is a client. See [§4](#4-architecture).
 
@@ -433,7 +430,6 @@ Global options: `--json`, `--socket <path>`, `-h`.
 | `--while-file <path>` | That file or small directory. |
 | `--settle <duration>` | File mode. Default `30s`. |
 | `--display` / `--no-display` | Default is no display assertion. |
-| `--lid-closed` | Refused in v1 with `lid_closed_disabled` and exit 4. The hold is not created. |
 | `--owner <name>` | Default `$AWAKE_OWNER`, else `cli`. |
 | `--hard-max <duration>` | Asked ceiling, still subject to the 12-hour clamp. |
 | `--lease <duration>` | Opt into heartbeat. |
@@ -463,7 +459,7 @@ awake off --all
 | 1 | Usage |
 | 2 | `daemon_unavailable` |
 | 3 | `hold_not_found` |
-| 4 | `policy_refused` (lid-closed, empty reason, bad path, app not running, pid not running, cap of zero) |
+| 4 | `policy_refused` (empty reason, bad path, app not running, pid not running, cap of zero) |
 | 5 | `assertion_failed` |
 
 ### 5.4 JSON schema
@@ -514,8 +510,6 @@ Status (`awake status --json`):
   "effective": {
     "keepingSystemAwake": true,
     "keepingDisplayAwake": false,
-    "lidClosedActive": false,
-    "sleepDisabled": 0,
     "holdCount": 1,
     "earliestHardExpiry": "2026-11-04T16:22:00-05:00"
   },
@@ -523,7 +517,7 @@ Status (`awake status --json`):
 }
 ```
 
-`launchAgent` is `not_registered`, `requires_approval`, `enabled`, or `not_found`, mapped from `SMAppService.Status`. `sleepDisabled` is read from `pmset -g` so a stale flag from some other tool is visible. awake does not set it.
+`launchAgent` is `not_registered`, `requires_approval`, `enabled`, or `not_found`, mapped from `SMAppService.Status`.
 
 Release:
 
@@ -537,7 +531,7 @@ Error:
 {
   "ok": false,
   "version": 1,
-  "error": { "code": "policy_refused", "message": "lid-closed is disabled" }
+  "error": { "code": "policy_refused", "message": "reason is empty" }
 }
 ```
 
@@ -581,7 +575,6 @@ Hold this Mac awake. Release it with `release_hold` when the work is done. The d
 | `path` | when `mode=while_file` | absolute, or `~` |
 | `settle` | no | default `30s` |
 | `display` | no | default false |
-| `lid_closed` | no | default false; v1 returns `policy_refused` |
 | `hard_max` | no | duration, clamped |
 | `lease` | no | duration; turns on heartbeat |
 | `detach` | no | default false |
@@ -673,7 +666,6 @@ Call `create_hold`.
   - `while_pid` or `while_app` when a specific process is the work.
   - `while_file` when a download or render output is still being written. Default settle time is 30 seconds of quiet.
 - `display`: leave false. Set true only when a person must see the screen (a demo, a UI test you are watching). A dark display is fine while a build runs.
-- `lid_closed`: leave false. The server refuses it.
 - `detach`: leave false. The hold dies when your MCP server exits, which is what should happen when the session ends.
 - `hard_max`: set it when you know the work is shorter than the 2-hour default. The daemon will not keep a non-interactive hold past 12 hours.
 
@@ -708,7 +700,7 @@ When the build finishes, the download settles, the test run ends, or you are abo
 
 ## What you cannot do
 
-- You cannot keep the Mac awake with the lid closed. Apple's supported closed-display mode needs an external display, keyboard, and power. Do not suggest `pmset` or `caffeinate -s` as a workaround.
+- Closing the lid can still sleep the Mac. v1 has no lid-closed mode. Do not shell out to `pmset` or `caffeinate -s` to invent one.
 - You cannot override low battery, the Apple menu Sleep command, or a thermal emergency.
 - You are a process running as the user. So is every other local process. Do not put secrets in `reason`.
 ```
@@ -748,54 +740,31 @@ Hardened runtime stays on. We do not need the JIT entitlement, unsigned-memory e
 
 ---
 
-## 9. Lid closed
+## 9. Possible later features
 
-Honest summary: **a normal power assertion does not keep a MacBook awake when the lid closes**, on Apple silicon or on Intel, unless the machine is in Apple's closed-display configuration. v1 records `lidClosed` on the hold, refuses the request, and does not run `pmset`.
+**Decided (Will, 2026-11-04):** lid-closed mode is out of v1. No CLI flag, no MCP field, no menu control, no hold field, and no `pmset` writes in M0–M4.
 
-### 9.1 What Apple supports
+### 9.1 Lid closed, via `pmset disablesleep`
 
-Closed-display mode means the lid is shut **while an external display is in use**.
+An optional later feature, not a milestone. It would be a root-level switch, separate from named holds and from IOKit assertions.
 
-- Current MacBook Air and MacBook Pro guides: after you connect an external display you can keep using the computer with the lid closed, with the connected keyboard and mouse. [MacBook Air](https://support.apple.com/guide/macbook-air/connect-an-external-display-apd8cdd74f57/mac), [MacBook Pro](https://support.apple.com/guide/macbook-pro/connect-an-external-display-apd8cdd74f57/mac).
-- M3 Air and Pro, dual external displays: Apple's requirements list an external keyboard and mouse or trackpad, and power from the display's USB-C or from a power adapter. The second display is connected after the lid is closed. [Use dual monitors, M3](https://support.apple.com/en-us/117373) (published July 30, 2024).
-- Apple silicon accessory security: before closed-lid use, the external display, mouse, and keyboard have to be allowed to connect. [Allow accessories to connect](https://support.apple.com/en-us/102282) (published April 30, 2026).
-- The older support article HT201834 (published June 6, 2017) listed the requirements as an AC adapter, an external keyboard and mouse or trackpad, and an external display or projector. Current pages still describe closed-lid use as an external-display setup.
+Apple's supported closed-display mode already keeps a MacBook awake with the lid shut **while an external display is in use**, with a keyboard and mouse or trackpad, and with power from an adapter or from the display. Current guides: [MacBook Air](https://support.apple.com/guide/macbook-air/connect-an-external-display-apd8cdd74f57/mac), [MacBook Pro](https://support.apple.com/guide/macbook-pro/connect-an-external-display-apd8cdd74f57/mac). M3 dual-display requirements add power via USB-C or a power adapter ([Use dual monitors, M3](https://support.apple.com/en-us/117373), July 30, 2024). On Apple silicon the display, mouse, and keyboard have to be allowed to connect first ([Allow accessories to connect](https://support.apple.com/en-us/102282), April 30, 2026). The 2017 article HT201834 listed an AC adapter, an external keyboard and pointing device, and an external display. That setup does not need awake.
 
-That configuration does not need awake. The system already stays up. awake's assertions are for the lid-open, user-idle case.
-
-### 9.2 What IOKit will not do
-
-IOKit Power Management release notes, still the standing description of this API:
+IOKit cannot cover the case with no external display. The power-management release notes say:
 
 > Neither this API nor any other API allow an application to prevent forced system sleep (e.g. lid close sleep, Apple Menu sleep, thermal emergency sleep, or low battery sleep).
 
-Current `IOPMLib.h` matches that for the types we use. `PreventUserIdleSystemSleep` may still sleep for lid close, the Apple menu, low battery, or other reasons. `PreventUserIdleDisplaySleep` may still sleep the display because the lid closed.
+`PreventUserIdleSystemSleep` and `PreventUserIdleDisplaySleep` repeat that limit in the current header. `PreventSystemSleep`, the string `caffeinate -s` sends, is deprecated in that header and the man page limits it to AC power. Neither document describes it as a lid override. There is no documented Intel-only assertion that behaves differently. Amphetamine's notes say Apple-silicon power-source changes break their closed-display workaround unless a privileged helper is installed.
 
-`PreventSystemSleep` is the string `caffeinate -s` sends. The current header deprecates it and says it is not supported. The `caffeinate` man page limits `-s` to AC power. Neither document says `-s` overrides lid close. We do not call it, and we do not tell agents to.
+The mechanism that workaround actually uses is `pmset disablesleep`. `man pmset` requires root to change settings. The documented list includes `sleep`, `displaysleep`, and `lidwake` (`lidwake` is wake-on-open). `disablesleep` is **not** in that man page. Amphetamine's Power Protect install is a sudoers rule for `pmset -a disablesleep 1` and `pmset -a disablesleep 0`, because the project says Apple provides no other way and will not let the App Store app install the helper. [x74353/Amphetamine](https://github.com/x74353/Amphetamine). Third-party writeups treat `SleepDisabled` as surviving reboot until something sets it back to `0`, and as blocking lid-close sleep on battery and on AC. Kill the process that set it, and the flag stays. That is the opposite of an IOKit assertion ([§3.6](#36-when-the-daemon-or-the-app-dies)).
 
-There is not a separate, documented Intel-only assertion that overrides the lid. Treat Intel and Apple silicon as the same for IOKit. The practical difference on Apple silicon is the accessory-allow prompt, and Amphetamine's report that changing power source mid-session breaks their closed-display workaround unless a privileged helper is installed.
+If this is ever built, it has to meet all of these:
 
-### 9.3 `pmset disablesleep`
+- **Root or a privileged helper.** A user-level daemon cannot flip the setting. The helper's only job is `pmset -a disablesleep 1` and `pmset -a disablesleep 0`. An admin password or a one-time `SMAppService` daemon approval is required. That prompt waits for Will.
+- **Thermal risk.** Sleep disabled, lid shut, in a bag or on soft bedding, traps heat. Fans and the keyboard deck are part of cooling. Thermal-emergency sleep is a last resort in Apple's release notes, not a promise the machine sleeps before it throttles or shuts down. Any experiment is at a desk, on AC power, lid open first, never in a bag.
+- **The global setting has to be restored on crash.** The daemon heartbeats the helper. Missed heartbeats clear the flag. Every launch of awake checks `pmset -g` and clears a stale `SleepDisabled` that this Mac's helper left behind. A kernel panic can still leave the flag set, because the setting is global and has no process owner. Status and the menu must say so until a person clears it. Plugging or unplugging power has also broken Amphetamine's session on Apple silicon, which is why their helper exists.
 
-`man pmset` (Apple's `pmset.1`) requires root to change settings. Its documented settings include `sleep`, `displaysleep`, and `lidwake`. `lidwake` controls wake when the lid opens. Setting the idle `sleep` timer to `0` disables idle sleep. It does not, by itself, define lid-close behavior, and it is not what this plan uses.
-
-`disablesleep` does **not** appear in that man page. In practice Amphetamine's Closed-Display Mode on Apple silicon points users at a separate "Power Protect" install: a sudoers rule allowing an admin to run `pmset -a disablesleep 1` and `pmset -a disablesleep 0` with no password. The project's install notes say Apple provides no other way and will not let the App Store app install that helper itself. [x74353/Amphetamine](https://github.com/x74353/Amphetamine). Third-party writeups describe `SleepDisabled` as surviving reboot until something sets it back to `0`, and as blocking lid-close sleep on battery and on AC. That matches the shape of a power setting rather than an assertion: kill the process that set it, and the flag stays.
-
-So the risks of that switch are:
-
-- It needs root, once, and a bug or a crash can leave it on with no process left to clear it.
-- It survives reboot.
-- A MacBook with sleep disabled, lid shut, in a bag or on soft bedding, traps heat. Fans and the keyboard deck are part of cooling. Apple's thermal-emergency sleep is a last resort the release notes mention; it is not a safety plan, and it is not a promise the machine sleeps before it throttles or shuts down.
-- Plugging or unplugging power has been a real failure mode for Amphetamine on Apple silicon, which is why their helper exists.
-
-### 9.4 v1 decision
-
-- `--lid-closed` and MCP `lid_closed: true` return `policy_refused`. The hold is not created, so an agent cannot believe the lid will stay open-awake.
-- The menu shows the control disabled, with one sentence: closed-lid keep-awake is not available, and Apple's closed-display mode needs an external display, keyboard, and power.
-- `awake status` reports `sleepDisabled` from `pmset -g`. If it is ever `1`, the menu says so, because some other tool may have left it. We still do not flip it.
-- A future experiment, only with Will at the desk, on AC power, lid open, not in a bag: a privileged helper whose only job is the flag, heartbeated by the daemon, clearing the flag when heartbeats stop. Even that can lose a race with a kernel panic. It is not scheduled in M0–M4.
-
-I have not verified lid behavior on Will's hardware. The decision above does not depend on a private test; it depends on Apple's assertion documentation. A hardware test is optional and is a Will-present session.
+v1 does not schedule that helper, does not add the flag to the protocol, and does not verify lid behavior on Will's hardware. The skip does not depend on a private test. It depends on the assertion documentation above.
 
 ---
 
@@ -812,7 +781,7 @@ I have not verified lid behavior on Will's hardware. The decision above does not
 | Local Network | Non-loopback bind or Bonjour | Not used. The socket is a filesystem path. |
 | Screen Recording, Input Monitoring, Camera, Microphone, Bluetooth | | Not used. |
 | App Management | Updating other people's apps | Not used. |
-| Admin password | `sudo pmset` | Not used in v1. |
+| Admin password | Not used in v1. A later lid-closed helper would need root. See [§9](#9-possible-later-features). |
 | USB accessory allow (Apple silicon) | A new dock or display | An OS prompt when Will plugs the device in. awake does not cause it. [support article](https://support.apple.com/en-us/102282). |
 
 `pmset -g assertions` does not prompt. `NSWorkspace.runningApplications` does not prompt. `proc_pidinfo` on another same-user process has no TCC category of its own; if it fails, that hold degrades.
@@ -877,7 +846,6 @@ The suite never calls `SMAppService.register()`, never sets `disablesleep`, and 
 - Run `awake install` once, approve the background item, log out and back in, confirm the daemon is up with the menu app quit.
 - Look at the menu bar and accept the icon and the wording.
 - First `--while-file` against `~/Downloads`, in case Files and Folders prompts.
-- Any future lid experiment: desk, AC, lid open, not a bag, and `SleepDisabled` is `0` when the session ends.
 
 ---
 
@@ -915,8 +883,7 @@ Done when:
 
 - `MenuBarExtra` lists owner, creator process, reason, and end condition for each hold.
 - "Turn all off" releases every hold and the assertions follow.
-- A person can start an interactive indefinite hold and a timed hold. Display is a toggle on that form, default off.
-- The lid-closed control is visible and disabled, with the one-sentence reason.
+- A person can start an interactive indefinite hold and a timed hold. Display is the only toggle on that form, default off.
 - Quitting the menu app leaves `pmset` assertions in place while the daemon is up.
 - `LSUIElement` is set, so there is no Dock icon.
 - **Will-present checkpoint:** Will looks at the menu on his machine.
@@ -968,18 +935,19 @@ docs/PLAN.md
 
 ## 14. Open questions
 
+**Decided:** Lid-closed mode is out of v1 (Will, 2026-11-04). It is not a flag, a tool input, or a menu control. Notes on a later root-level `pmset disablesleep` helper are in [§9](#9-possible-later-features).
+
 1. **Name.** Keep awake and `com.willcraig.awake`, or rename before M0 freezes the bundle id and the socket directory?
 2. **pome.** This environment could not read WillCraig/pome (GitHub 404). Are there conventions to copy: Swift tools version, test layout, bundle-id prefix, logging, commit style beyond the author email?
 3. **Interactive indefinite.** No hard cap, with a menu warning after 12 hours, is the proposal. Should a menu-bar "until I turn it off" hold also die at 12 hours unless extended?
 4. **Ceilings.** Default 2 hours and a 12-hour clamp for agents. Too short for overnight renders, or too long for a forgotten agent?
 5. **Menu auto-open.** Open the menu bar app when the first hold appears, so a human sees the reason without having launched the app?
 6. **macOS 14.** Is dropping Ventura acceptable?
-7. **Lid closed.** Leave the control unimplemented, as this plan does, or schedule a supervised `disablesleep` experiment at the desk?
-8. **`awake off` with no flags.** Proposal: release only the default owner's holds. Should a bare `awake off` be a usage error so a script must pass `--id` or `--all`?
-9. **Owner names.** Free string, or a short list (`will`, `cursor`, `hermes`, `openclaw`, `grok-bot`) so the menu stays predictable?
-10. **Runner.** Does the self-hosted Mac have a GUI session for M2's menu check, or are menu checks always a manual session on Will's laptop?
-11. **M4 timing.** Are signing and notarization in the first implementation pass, or only after M0–M3 are useful on Will's machine?
-12. **Icon and copy.** Any preference over a template menu-bar symbol and the wording "Nothing is holding this Mac awake"?
+7. **`awake off` with no flags.** Proposal: release only the default owner's holds. Should a bare `awake off` be a usage error so a script must pass `--id` or `--all`?
+8. **Owner names.** Free string, or a short list (`will`, `cursor`, `hermes`, `openclaw`, `grok-bot`) so the menu stays predictable?
+9. **Runner.** Does the self-hosted Mac have a GUI session for M2's menu check, or are menu checks always a manual session on Will's laptop?
+10. **M4 timing.** Are signing and notarization in the first implementation pass, or only after M0–M3 are useful on Will's machine?
+11. **Icon and copy.** Any preference over a template menu-bar symbol and the wording "Nothing is holding this Mac awake"?
 
 ---
 
