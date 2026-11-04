@@ -28,6 +28,9 @@ import Testing
 
     let serve = try #require(try Awake.parseAsRoot(["serve", "--socket", "/tmp/awake.sock"]) as? Serve)
     #expect(serve.global.socket == "/tmp/awake.sock")
+
+    #expect(try Awake.parseAsRoot(["install"]) is Install)
+    #expect(try Awake.parseAsRoot(["uninstall"]) is Uninstall)
 }
 
 @Test func locationsFollowTheEnvironment() {

@@ -12,6 +12,11 @@ public final class AwakeServer: @unchecked Sendable {
     private let engine: HoldEngine
     private let prober: WatchedFileProber
     private let processes = SystemProcessTable()
+    private let peers: any PeerAuthenticating
+    private let launchAgentController: any LaunchAgentController
+    #if os(macOS)
+    private let pidWatch = DispatchPidWatch()
+    #endif
     private var listenFD: Int32 = -1
     private var wakeRead: Int32 = -1
     private var wakeWrite: Int32 = -1
@@ -23,8 +28,15 @@ public final class AwakeServer: @unchecked Sendable {
     private let macWatch = MacActivityWatch()
     #endif
 
-    public init(locations: AwakeLocations, backend: (any PowerAssertionBackend)? = nil) throws {
+    public init(
+        locations: AwakeLocations,
+        backend: (any PowerAssertionBackend)? = nil,
+        peers: (any PeerAuthenticating)? = nil,
+        launchAgent: (any LaunchAgentController)? = nil
+    ) throws {
         self.locations = locations
+        self.peers = peers ?? SystemPeerAuthenticator()
+        self.launchAgentController = launchAgent ?? UnavailableLaunchAgentController()
         if unixSocketAccepts(locations.socketPath) {
             throw AwakeFailure.usage("awake serve is already running at \(locations.socketPath)")
         }
@@ -98,6 +110,7 @@ public final class AwakeServer: @unchecked Sendable {
         while !isStopped {
             #if os(macOS)
             macWatch.sync(paths: engine.activeFilePaths(), prober: prober)
+            pidWatch.sync(pids: engine.watchedProcessIDs()) { [self] in self.wake() }
             #endif
             var fds = [
                 pollfd(fd: listenFD, events: Int16(POLLIN), revents: 0),
@@ -137,11 +150,11 @@ public final class AwakeServer: @unchecked Sendable {
         if client < 0 { return }
         defer { close(client) }
         setReceiveTimeout(client, seconds: 5)
-        guard let peer = peerOf(client, processes: processes) else {
+        guard let peer = peers.credential(for: client) else {
             respond(client, failure: .usage("could not read peer credentials"))
             return
         }
-        if peer.uid != UInt32(getuid()) {
+        if !peerIsAllowed(peerUID: peer.uid, daemonUID: peers.daemonUID) {
             close(client)
             return
         }
@@ -172,7 +185,9 @@ public final class AwakeServer: @unchecked Sendable {
             let hold = try engine.heartbeat(id: id)
             return try encodeHold(hold, timeZone: zone)
         case .status:
-            return try encodeStatus(engine.status(), timeZone: zone)
+            var document = engine.status()
+            document.daemon.launchAgent = launchAgentController.currentStatus().rawValue
+            return try encodeStatus(document, timeZone: zone)
         }
     }
 
@@ -202,6 +217,9 @@ public final class AwakeServer: @unchecked Sendable {
     }
 
     private func shutdownSocket() {
+        #if os(macOS)
+        pidWatch.sync(pids: []) {}
+        #endif
         if listenFD >= 0 {
             close(listenFD)
             listenFD = -1

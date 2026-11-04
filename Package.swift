@@ -1,11 +1,10 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// One package for the whole product. M0 fills AwakeCore, the assertion
-// backend, the foreground server, and the `awake` executable. AwakeMCP and
-// AwakeApp compile as placeholders so M2 and M3 can land in their own PRs
-// without rearranging the package. The menu bar target stays free of AppKit
-// until M2: this package has to build on Linux.
+// One package for the whole product. M0 is the core, the assertion backend,
+// and `awake serve`. M1 adds `awake-daemon` and the LaunchAgent plist.
+// AwakeMCP and AwakeApp stay free of the MCP SDK and AppKit so Linux builds.
+// `awake install` is the only path that can call SMAppService.register().
 let package = Package(
     name: "awake",
     platforms: [
@@ -13,6 +12,7 @@ let package = Package(
     ],
     products: [
         .executable(name: "awake", targets: ["awake"]),
+        .executable(name: "awake-daemon", targets: ["awake-daemon"]),
         .library(name: "AwakeCore", targets: ["AwakeCore"]),
         .library(name: "AwakeAssertions", targets: ["AwakeAssertions"]),
         .library(name: "AwakeDaemon", targets: ["AwakeDaemon"]),
@@ -46,7 +46,13 @@ let package = Package(
             dependencies: ["AwakeCore", "AwakeAssertions", "CPlatform"],
             linkerSettings: [
                 .linkedFramework("AppKit", .when(platforms: [.macOS])),
+                .linkedFramework("ServiceManagement", .when(platforms: [.macOS])),
             ]
+        ),
+        .executableTarget(
+            name: "awake-daemon",
+            dependencies: ["AwakeCore", "AwakeDaemon"],
+            path: "Sources/AwakeDaemonMain"
         ),
         .executableTarget(
             name: "awake",
