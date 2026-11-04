@@ -287,26 +287,7 @@ struct Uninstall: ParsableCommand {
 }
 
 func transactResilient(_ request: Data, socketPath: String) throws -> Data {
-    do {
-        return try awakeTransact(request, socketPath: socketPath)
-    } catch let failure as AwakeFailure where failure.code == "daemon_unavailable" {
-        let controller = makeLaunchAgentController()
-        guard shouldKickstartDaemon(controller.currentStatus()) else {
-            throw failure
-        }
-        try makeDaemonKickstarter().kickstart()
-        let deadline = Date().addingTimeInterval(5)
-        var last = failure
-        while Date() < deadline {
-            do {
-                return try awakeTransact(request, socketPath: socketPath)
-            } catch let retry as AwakeFailure {
-                last = retry
-                Thread.sleep(forTimeInterval: 0.25)
-            }
-        }
-        throw last
-    }
+    try awakeTransactOrKickstart(request, socketPath: socketPath)
 }
 
 func normalizeLeaseArguments(_ arguments: [String]) -> [String] {

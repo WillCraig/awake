@@ -2,9 +2,10 @@
 import PackageDescription
 
 // One package for the whole product. M0 is the core and `awake serve`.
-// M1 adds `awake-daemon` and the LaunchAgent plist. M2 adds the menu bar
-// executable. SwiftUI stays in Sources/AwakeMenu behind `os(macOS)`.
-// `awake install` is the only path that can call SMAppService.register().
+// M1 adds `awake-daemon` and the LaunchAgent plist. M2 adds AwakeMenuBar.
+// M3 adds `awake-mcp`. SwiftUI stays in Sources/AwakeMenu behind `os(macOS)`.
+// MCP SDK types stay in AwakeMCP. `awake install` is the only path that
+// can call SMAppService.register().
 let package = Package(
     name: "awake",
     platforms: [
@@ -14,6 +15,7 @@ let package = Package(
         .executable(name: "awake", targets: ["awake"]),
         .executable(name: "awake-daemon", targets: ["awake-daemon"]),
         .executable(name: "AwakeMenuBar", targets: ["AwakeMenuBar"]),
+        .executable(name: "awake-mcp", targets: ["awake-mcp"]),
         .library(name: "AwakeCore", targets: ["AwakeCore"]),
         .library(name: "AwakeAssertions", targets: ["AwakeAssertions"]),
         .library(name: "AwakeDaemon", targets: ["AwakeDaemon"]),
@@ -22,6 +24,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.5.0"),
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", exact: "0.12.1"),
     ],
     targets: [
         .target(
@@ -66,7 +69,16 @@ let package = Package(
         ),
         .target(
             name: "AwakeMCP",
-            dependencies: ["AwakeCore"]
+            dependencies: [
+                "AwakeCore",
+                "AwakeDaemon",
+                .product(name: "MCP", package: "swift-sdk"),
+            ]
+        ),
+        .executableTarget(
+            name: "awake-mcp",
+            dependencies: ["AwakeMCP"],
+            path: "Sources/AwakeMCPMain"
         ),
         .target(name: "AwakeApp", dependencies: ["AwakeCore"]),
         .executableTarget(
@@ -103,6 +115,10 @@ let package = Package(
         .testTarget(
             name: "AwakeAppTests",
             dependencies: ["AwakeApp", "AwakeCore"]
+        ),
+        .testTarget(
+            name: "AwakeMCPTests",
+            dependencies: ["AwakeMCP", "AwakeCore", "AwakeDaemon"]
         ),
     ]
 )

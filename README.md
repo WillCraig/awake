@@ -16,7 +16,7 @@ One SwiftPM package:
 | `AwakeAssertions` | `PowerAssertionBackend`. IOKit on macOS, an in-memory backend where IOKit is absent. |
 | `AwakeDaemon` | Unix socket, peer credentials, the foreground server. |
 | `awake` | The CLI. |
-| `AwakeMCP`, `AwakeApp` | Placeholders for M3 and M2. They do not link the MCP SDK or AppKit yet. |
+| `awake-mcp` | stdio MCP server. It does not register a LaunchAgent. |
 
 `~/Library/Application Support/awake/` holds `state.json` (mode `0600`) and `awake.sock` (mode `0600`). Override them with `AWAKE_STATE_DIR` and `AWAKE_SOCKET` so tests never touch that folder. The owner label defaults to `AWAKE_OWNER`, then `cli`.
 
@@ -184,3 +184,19 @@ Terminal B:
 ```
 
 The menu lists each hold as owner, creator process, reason, and end. "Turn all off" releases every hold. "Start" can take an interactive "until I turn it off" hold or a timed one. Display is the only toggle and starts off. Quit AwakeMenuBar and check `pmset -g assertions`: the serve pid still holds the assertion.
+
+## MCP
+
+`awake-mcp` speaks MCP over stdio. This repo does not write `~/.cursor/mcp.json` or any other client config. Will adds the server himself. For the app bundle, the command is the plan's path. For a `swift build` checkout, point `command` at `.build/debug/awake-mcp` and set `AWAKE_STATE_DIR` and `AWAKE_SOCKET` if serve is not using the default socket.
+
+```json
+{
+  "mcpServers": {
+    "awake": {
+      "command": "/Applications/Awake.app/Contents/MacOS/awake-mcp"
+    }
+  }
+}
+```
+
+The tools are `create_hold`, `release_hold`, `renew_hold`, and `get_status`. `release_hold` has no "release all" argument. The skill text is `skills/awake/SKILL.md`.
