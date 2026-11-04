@@ -73,7 +73,7 @@ public func resolveWatchPath(
     }
 
     let resolved = try canonicalize(absolute)
-    let homeResolved = (try? canonicalize(home).path) ?? home
+    let homeResolved = canonicalPath(home) ?? home
     if resolved.path == "/" || resolved.path == homeResolved {
         throw AwakeFailure.policy("refusing to watch \(resolved.path)", code: "policy_refused")
     }
@@ -104,25 +104,37 @@ private func expandTilde(_ path: String, home: String) -> String {
     return path
 }
 
+/// `realpath(3)`. On macOS this keeps `/private/tmp` when `/tmp` is a symlink.
+/// Foundation's `resolvingSymlinksInPath()` strips that prefix, so watch paths
+/// must not go through it or they stop matching vnode and stat paths.
+public func canonicalPath(_ path: String) -> String? {
+    guard let cString = awake_realpath(path) else { return nil }
+    defer { free(cString) }
+    return String(cString: cString)
+}
+
+/// Existing path via `realpath`, or the realpath of the parent plus the final component when the file is not there yet.
+public func realpathWatchPath(_ path: String) -> String {
+    if let existing = canonicalPath(path) {
+        return existing
+    }
+    let url = URL(fileURLWithPath: path)
+    let name = url.lastPathComponent
+    guard !name.isEmpty, name != "/", name != ".", let parent = canonicalPath(url.deletingLastPathComponent().path) else {
+        return path
+    }
+    return parent == "/" ? "/\(name)" : "\(parent)/\(name)"
+}
+
 private func canonicalize(_ path: String) throws -> Canon {
-    if let cString = awake_realpath(path) {
-        defer { free(cString) }
-        let resolved = String(cString: cString)
+    if let resolved = canonicalPath(path) {
         let info = statPath(resolved)
         return Canon(path: resolved, exists: true, isDirectory: info.isDirectory, readable: info.readable)
     }
-    let url = URL(fileURLWithPath: path)
-    let parent = url.deletingLastPathComponent().path
-    let name = url.lastPathComponent
-    if name.isEmpty || name == "/" {
+    let joined = realpathWatchPath(path)
+    if joined == path, canonicalPath(URL(fileURLWithPath: path).deletingLastPathComponent().path) == nil {
         throw AwakeFailure.policy("path does not resolve", code: "policy_refused")
     }
-    guard let parentC = awake_realpath(parent) else {
-        throw AwakeFailure.policy("path does not resolve", code: "policy_refused")
-    }
-    defer { free(parentC) }
-    let parentPath = String(cString: parentC)
-    let joined = parentPath == "/" ? "/\(name)" : "\(parentPath)/\(name)"
     return Canon(path: joined, exists: false, isDirectory: false, readable: true)
 }
 
@@ -206,6 +218,7 @@ public final class WatchedFileProber: FileProber, @unchecked Sendable {
 }
 
 public func probePath(_ path: String, eventTick: UInt64 = 0) -> FileProbe {
+    let path = realpathWatchPath(path)
     let companions = downloadCompanions(for: path)
     let final = statPath(companions.finalPath)
     if final.exists && !final.readable {
@@ -266,7 +279,7 @@ private func directorySignature(_ path: String) -> (readable: Bool, size: Int64,
         }
         for child in children {
             count += 1
-            let info = statPath(child.path)
+            let info = statPath(realpathWatchPath(child.path))
             if info.mtime > newest { newest = info.mtime }
             if info.isDirectory && depth + 1 < 2 {
                 stack.append((child, depth + 1))
