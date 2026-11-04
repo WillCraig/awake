@@ -1,0 +1,18 @@
+# Runs on Will's self-hosted Mac. Do not switch this to a GitHub-hosted
+# runner (no macos-latest, no ubuntu-latest). The runner may not be
+# registered for this repo yet; the workflow is here so it picks up when it is.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  swift:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: swift build
+      - name: Test
+        run: swift test

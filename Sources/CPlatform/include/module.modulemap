@@ -1,0 +1,4 @@
+module CPlatform {
+    header "awake_platform.h"
+    export *
+}
