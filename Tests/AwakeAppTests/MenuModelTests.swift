@@ -118,6 +118,26 @@ private func date(_ hour: Int, _ minute: Int) -> Date {
     }
 }
 
+@Test func packageNamesDoNotCollideByCase() throws {
+    let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/bash")
+    process.arguments = [root.appendingPathComponent("scripts/check-case-collisions.sh").path]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = pipe
+    try process.run()
+    process.waitUntilExit()
+    let output = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    if process.terminationStatus != 0 {
+        print(output)
+    }
+    #expect(process.terminationStatus == 0)
+}
+
 @Test func menuInfoPlistHasNoDockIcon() throws {
     let url = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
@@ -128,6 +148,10 @@ private func date(_ hour: Int, _ minute: Int) -> Date {
     #expect(plist.contains("<key>LSUIElement</key>"))
     #expect(plist.contains("<true/>"))
     #expect(plist.contains("com.willcraig.awake"))
+    #expect(plist.contains("<key>CFBundleExecutable</key>"))
+    #expect(plist.contains("<string>AwakeMenuBar</string>"))
+    #expect(plist.contains("<key>CFBundleDisplayName</key>"))
+    #expect(plist.contains("<string>Awake</string>"))
 }
 
 private func status(holds: [Hold], display: Bool) -> StatusDocument {

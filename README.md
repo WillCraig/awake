@@ -173,14 +173,14 @@ awake uninstall
 
 ## Menu bar
 
-`swift build` produces `.build/debug/Awake`. It is a menu-bar agent (`LSUIElement`, no Dock icon) and a client of `awake serve`. Quitting it does not release holds. It does not call `awake install`.
+`swift build` produces `.build/debug/AwakeMenuBar`. The menu shows as Awake (`CFBundleDisplayName`). It is a menu-bar agent (`LSUIElement`, no Dock icon) and a client of `awake serve`. Quitting it does not release holds. It does not call `awake install`. The binary is not named `Awake`, because that collides with the `awake` CLI on a case-insensitive disk.
 
 Terminal A: `.build/debug/awake serve` with `AWAKE_STATE_DIR` and `AWAKE_SOCKET` set.
 
 Terminal B:
 
 ```bash
-.build/debug/Awake
+.build/debug/AwakeMenuBar
 ```
 
-The menu lists each hold as owner, creator process, reason, and end. "Turn all off" releases every hold. "Start" can take an interactive "until I turn it off" hold or a timed one. Display is the only toggle and starts off. Quit Awake and check `pmset -g assertions`: the serve pid still holds the assertion.
+The menu lists each hold as owner, creator process, reason, and end. "Turn all off" releases every hold. "Start" can take an interactive "until I turn it off" hold or a timed one. Display is the only toggle and starts off. Quit AwakeMenuBar and check `pmset -g assertions`: the serve pid still holds the assertion.

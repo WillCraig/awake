@@ -6,8 +6,10 @@
 	<string>com.willcraig.awake</string>
 	<key>CFBundleName</key>
 	<string>Awake</string>
-	<key>CFBundleExecutable</key>
+	<key>CFBundleDisplayName</key>
 	<string>Awake</string>
+	<key>CFBundleExecutable</key>
+	<string>AwakeMenuBar</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>LSMinimumSystemVersion</key>
