@@ -21,7 +21,7 @@ public final class IOKitPowerAssertionBackend: PowerAssertionBackend, @unchecked
         properties[kIOPMAssertionLevelKey] = NSNumber(value: UInt32(kIOPMAssertionLevelOn))
         if let timeout {
             properties[kIOPMAssertionTimeoutKey] = NSNumber(value: timeout)
-            properties[kIOPMAssertionTimeoutActionKey] = kIOPMAssertionTimeoutActionRelease
+            properties[kIOPMAssertionTimeoutActionKey] = kIOPMAssertionTimeoutActionRelease as CFString
         }
         var assertionID: IOPMAssertionID = 0
         let result = IOPMAssertionCreateWithProperties(properties, &assertionID)
@@ -32,12 +32,12 @@ public final class IOKitPowerAssertionBackend: PowerAssertionBackend, @unchecked
     }
 
     public func setDetails(id: UInt32, details: String) throws {
-        try check(IOPMAssertionSetProperty(id, kIOPMAssertionDetailsKey, details as CFString), "set details")
+        try check(IOPMAssertionSetProperty(id, kIOPMAssertionDetailsKey as CFString, details as CFString), "set details")
     }
 
     public func setTimeout(id: UInt32, seconds: TimeInterval) throws {
         let number = NSNumber(value: seconds)
-        try check(IOPMAssertionSetProperty(id, kIOPMAssertionTimeoutKey, number), "set timeout")
+        try check(IOPMAssertionSetProperty(id, kIOPMAssertionTimeoutKey as CFString, number), "set timeout")
     }
 
     public func reportedTimeout(id: UInt32) -> TimeInterval? {
@@ -67,12 +67,25 @@ public final class IOKitPowerAssertionBackend: PowerAssertionBackend, @unchecked
         hasUserActivityID = true
     }
 
+    public func endUserActivity() throws {
+        lock.lock()
+        let assertionID = userActivityID
+        let held = hasUserActivityID
+        lock.unlock()
+        guard held else { return }
+        try check(IOPMAssertionRelease(assertionID), "release user activity")
+        lock.lock()
+        hasUserActivityID = false
+        userActivityID = 0
+        lock.unlock()
+    }
+
     private func assertionType(_ kind: AssertionKind) -> CFString {
         switch kind {
         case .preventUserIdleSystemSleep:
-            return kIOPMAssertPreventUserIdleSystemSleep
+            return kIOPMAssertPreventUserIdleSystemSleep as CFString
         case .preventUserIdleDisplaySleep:
-            return kIOPMAssertPreventUserIdleDisplaySleep
+            return kIOPMAssertPreventUserIdleDisplaySleep as CFString
         }
     }
 

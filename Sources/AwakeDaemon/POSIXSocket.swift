@@ -12,6 +12,14 @@ func ignoreBrokenPipes() {
     awake_ignore_sigpipe()
 }
 
+func streamSocketType() -> Int32 {
+    #if canImport(Glibc)
+    Int32(SOCK_STREAM.rawValue)
+    #else
+    SOCK_STREAM
+    #endif
+}
+
 func writeSunPath(_ path: String, to addr: inout sockaddr_un) throws {
     let bytes = Array(path.utf8) + [0]
     let capacity = MemoryLayout.size(ofValue: addr.sun_path)
@@ -38,7 +46,7 @@ func makeAddress(_ path: String) throws -> sockaddr_un {
 
 func unixSocketAccepts(_ path: String) -> Bool {
     guard FileManager.default.fileExists(atPath: path) else { return false }
-    let fd = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
+    let fd = socket(AF_UNIX, streamSocketType(), 0)
     if fd < 0 { return false }
     defer { close(fd) }
     guard var addr = try? makeAddress(path) else { return false }
@@ -56,7 +64,7 @@ func bindUnixSocket(_ path: String) throws -> Int32 {
         throw AwakeFailure.usage("awake serve is already running at \(path)")
     }
     _ = path.withCString { unlink($0) }
-    let fd = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
+    let fd = socket(AF_UNIX, streamSocketType(), 0)
     if fd < 0 {
         throw AwakeFailure.usage("could not open a socket")
     }
@@ -84,7 +92,7 @@ func bindUnixSocket(_ path: String) throws -> Int32 {
 
 func connectUnixSocket(_ path: String) throws -> Int32 {
     ignoreBrokenPipes()
-    let fd = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
+    let fd = socket(AF_UNIX, streamSocketType(), 0)
     if fd < 0 {
         throw AwakeFailure.daemonUnavailable("could not open a socket")
     }

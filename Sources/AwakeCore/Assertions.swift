@@ -20,6 +20,9 @@ public protocol PowerAssertionBackend: Sendable {
     func reportedTimeout(id: UInt32) -> TimeInterval?
     func release(id: UInt32) throws
     func declareUserActivity() throws
+    /// Drops the one-shot display wake from `declareUserActivity`.
+    /// A `UserIsActive` assertion otherwise keeps the panel up after every hold is gone.
+    func endUserActivity() throws
 }
 
 public final class InMemoryPowerAssertionBackend: PowerAssertionBackend, @unchecked Sendable {
@@ -36,6 +39,7 @@ public final class InMemoryPowerAssertionBackend: PowerAssertionBackend, @unchec
     public var failCreates = false
     public var timeoutUpdatesStick = true
     public private(set) var userActivityCount = 0
+    public private(set) var userActivityHeld = false
 
     public init() {}
 
@@ -100,6 +104,13 @@ public final class InMemoryPowerAssertionBackend: PowerAssertionBackend, @unchec
         lock.lock()
         defer { lock.unlock() }
         userActivityCount += 1
+        userActivityHeld = true
+    }
+
+    public func endUserActivity() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        userActivityHeld = false
     }
 }
 

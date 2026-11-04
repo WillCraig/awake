@@ -156,6 +156,7 @@ public final class HoldEngine: @unchecked Sendable {
     private var trackers: [UUID: SettleTracker] = [:]
     private var monotonicDeadline: [UUID: TimeInterval] = [:]
     private var syncState: AssertionSync
+    private var userActivityHeld = false
     private let identity: DaemonIdentity
     public var newID: @Sendable () -> UUID = { UUID() }
 
@@ -315,6 +316,7 @@ public final class HoldEngine: @unchecked Sendable {
         if command.display {
             do {
                 try backend.declareUserActivity()
+                userActivityHeld = true
             } catch {
                 warnings.append("could not turn the display on")
             }
@@ -590,6 +592,10 @@ public final class HoldEngine: @unchecked Sendable {
     private func syncAssertions(now: Date) throws {
         let desired = mergeAssertions(holds: holds)
         try syncState.apply(desired: desired, now: now)
+        if desired.display == nil, userActivityHeld {
+            try backend.endUserActivity()
+            userActivityHeld = false
+        }
     }
 
     private func persist(_ now: AwakeTime) throws {

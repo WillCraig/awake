@@ -91,7 +91,7 @@ Both `PreventUserIdleSystemSleep` and `PreventUserIdleDisplaySleep` should be li
 pmset -g assertions
 ```
 
-Those two types should be gone for the serve pid. Stop serve with Ctrl-C. The assertions die with the process. `awake serve` does not call `SMAppService` and does not install a LaunchAgent.
+`PreventUserIdleSystemSleep`, `PreventUserIdleDisplaySleep`, and the one-shot `UserIsActive` assertion named `awake` should all be gone for the serve pid. Stop serve with Ctrl-C. `awake serve` does not call `SMAppService` and does not install a LaunchAgent.
 
 A pid watch and a file watch, still under `$TMPDIR` rather than `~/Downloads`:
 
