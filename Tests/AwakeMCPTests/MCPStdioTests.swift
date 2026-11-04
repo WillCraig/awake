@@ -1,5 +1,6 @@
 import AwakeCore
 import AwakeDaemon
+import AwakeTestSupport
 import Foundation
 import Testing
 #if canImport(Darwin)
@@ -9,18 +10,12 @@ import Glibc
 #endif
 
 @Test func mcpStdioChangesAssertionsAndDiesWithTheHold() throws {
-    let directory = "/tmp/awake-mcp-\(UUID().uuidString)"
-    let socket = directory + "/awake.sock"
-    defer { try? FileManager.default.removeItem(atPath: directory) }
-    var environment = ProcessInfo.processInfo.environment
-    environment["AWAKE_STATE_DIR"] = directory
-    environment["AWAKE_SOCKET"] = socket
+    let daemon = try IsolatedDaemon()
+    defer { daemon.cleanup() }
+    let socket = daemon.locations.socketPath
+    let environment = childEnvironment(locations: daemon.locations)
 
-    let server = try AwakeServer(locations: AwakeLocations(directory: URL(fileURLWithPath: directory), socketPath: socket))
-    try server.startForTests()
-    defer { server.stopForTests() }
-
-    let other = try decodeCreate(try retry {
+    let other = try decodeCreate(try retrying {
         try awakeTransact(
             try encodeRequest(.create(CreateCommand(owner: "cli", reason: "someone else", mode: .duration(seconds: 600)))),
             socketPath: socket
@@ -74,14 +69,9 @@ import Glibc
     #expect(live.holds.contains { $0.reason == "m3" })
 
     session.terminate()
-    var gone = false
-    for _ in 0..<20 {
+    let gone = try waitUntil(timeout: 10) {
         let status = try decodeStatus(try awakeTransact(try encodeRequest(.status), socketPath: socket))
-        if !status.holds.contains(where: { $0.reason == "m3" }) {
-            gone = true
-            break
-        }
-        Thread.sleep(forTimeInterval: 0.25)
+        return !status.holds.contains(where: { $0.reason == "m3" })
     }
     #expect(gone)
     let remaining = try decodeStatus(try awakeTransact(try encodeRequest(.status), socketPath: socket))
@@ -97,7 +87,7 @@ private final class MCPChild {
     private var buffer = Data()
 
     init(environment: [String: String]) throws {
-        let binary = try product("awake-mcp")
+        let binary = try builtProduct(named: "awake-mcp", sourceFile: #filePath)
         process = Process()
         process.executableURL = binary
         process.environment = environment
@@ -181,31 +171,8 @@ private final class MCPChild {
     }
 }
 
-private func product(_ name: String) throws -> URL {
-    let runner = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
-    let candidates = [
-        runner.appendingPathComponent(name),
-        runner.deletingLastPathComponent().appendingPathComponent(name),
-    ]
-    if let found = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0.path) }) {
-        return found
-    }
-    throw AwakeFailure.usage("could not find \(name) next to \(runner.path)")
-}
-
 private func toolText(_ response: [String: Any]) -> String {
     let result = response["result"] as? [String: Any]
     let content = result?["content"] as? [[String: Any]]
     return content?.first?["text"] as? String ?? ""
-}
-
-private func retry<T>(_ body: () throws -> T) throws -> T {
-    var last: Error?
-    for _ in 0..<50 {
-        do { return try body() } catch {
-            last = error
-            Thread.sleep(forTimeInterval: 0.02)
-        }
-    }
-    throw last ?? AwakeFailure.daemonUnavailable("timed out waiting for awake serve")
 }

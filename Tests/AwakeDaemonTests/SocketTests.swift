@@ -1,26 +1,31 @@
 import AwakeCore
 import AwakeDaemon
+import AwakeTestSupport
 import Foundation
 import Testing
 
 @Test func serveRoundTripAndSocketMode() throws {
-    let directory = "/tmp/awake-sock-\(UUID().uuidString)"
-    let socket = directory + "/awake.sock"
-    defer { try? FileManager.default.removeItem(atPath: directory) }
-    let server = try AwakeServer(locations: AwakeLocations(directory: URL(fileURLWithPath: directory), socketPath: socket))
-    try server.startForTests()
-    defer { server.stopForTests() }
+    let daemon = try IsolatedDaemon()
+    defer { daemon.cleanup() }
+    let socket = daemon.locations.socketPath
 
     #expect(posixModeBits(socket) == 0o600)
-    let created = try retry {
+    let created = try retrying {
         try transact(.create(CreateCommand(owner: "cli", reason: "m0", display: true, mode: .duration(seconds: 120))), socket: socket)
     }
     let outcome = try decodeCreate(created)
     #expect(outcome.hold.reason == "m0")
     #expect(outcome.hold.display)
 
-    let statusData = try transact(.status, socket: socket)
-    let status = try decodeStatus(statusData)
+    var status = try decodeStatus(try transact(.status, socket: socket))
+    _ = try waitUntil(timeout: 2) {
+        status = try decodeStatus(try transact(.status, socket: socket))
+        return status.daemon.socketPath == socket
+            && status.effective.keepingSystemAwake
+            && status.effective.keepingDisplayAwake
+            && status.holds.count == 1
+    }
+    #expect(status.daemon.socketPath == socket)
     #expect(status.effective.keepingSystemAwake)
     #expect(status.effective.keepingDisplayAwake)
     #expect(status.daemon.launchAgent == "not_registered")
@@ -38,14 +43,11 @@ import Testing
 }
 
 @Test func refusesADifferentProtocolVersion() throws {
-    let directory = "/tmp/awake-ver-\(UUID().uuidString)"
-    let socket = directory + "/awake.sock"
-    defer { try? FileManager.default.removeItem(atPath: directory) }
-    let server = try AwakeServer(locations: AwakeLocations(directory: URL(fileURLWithPath: directory), socketPath: socket))
-    try server.startForTests()
-    defer { server.stopForTests() }
+    let daemon = try IsolatedDaemon()
+    defer { daemon.cleanup() }
+    let socket = daemon.locations.socketPath
     let body = Data(#"{"version":99,"op":"status"}"#.utf8)
-    let response = try retry { try awakeTransact(body, socketPath: socket) }
+    let response = try retrying { try awakeTransact(body, socketPath: socket) }
     #expect(decodeFailure(response)?.code == "usage")
 }
 
@@ -58,17 +60,4 @@ import Testing
 
 private func transact(_ request: ClientRequest, socket: String) throws -> Data {
     try awakeTransact(try encodeRequest(request), socketPath: socket)
-}
-
-private func retry<T>(_ body: () throws -> T) throws -> T {
-    var last: Error?
-    for _ in 0..<50 {
-        do {
-            return try body()
-        } catch {
-            last = error
-            Thread.sleep(forTimeInterval: 0.02)
-        }
-    }
-    throw last ?? AwakeFailure.daemonUnavailable("timed out waiting for awake serve")
 }
