@@ -157,6 +157,28 @@ func readLine(_ fd: Int32, limit: Int = 1_000_000) throws -> Data {
     return buffer
 }
 
+public func awakeTransactOrKickstart(_ request: Data, socketPath: String) throws -> Data {
+    do {
+        return try awakeTransact(request, socketPath: socketPath)
+    } catch let failure as AwakeFailure where failure.code == "daemon_unavailable" {
+        guard shouldKickstartDaemon(makeLaunchAgentController().currentStatus()) else {
+            throw failure
+        }
+        try makeDaemonKickstarter().kickstart()
+        let deadline = Date().addingTimeInterval(5)
+        var last = failure
+        while Date() < deadline {
+            do {
+                return try awakeTransact(request, socketPath: socketPath)
+            } catch let retry as AwakeFailure {
+                last = retry
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+        }
+        throw last
+    }
+}
+
 public func awakeTransact(_ request: Data, socketPath: String) throws -> Data {
     let fd = try connectUnixSocket(socketPath)
     defer { close(fd) }
