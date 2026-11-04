@@ -13,7 +13,7 @@ let package = Package(
     products: [
         .executable(name: "awake", targets: ["awake"]),
         .executable(name: "awake-daemon", targets: ["awake-daemon"]),
-        .executable(name: "Awake", targets: ["Awake"]),
+        .executable(name: "AwakeMenuBar", targets: ["AwakeMenuBar"]),
         .library(name: "AwakeCore", targets: ["AwakeCore"]),
         .library(name: "AwakeAssertions", targets: ["AwakeAssertions"]),
         .library(name: "AwakeDaemon", targets: ["AwakeDaemon"]),
@@ -70,7 +70,7 @@ let package = Package(
         ),
         .target(name: "AwakeApp", dependencies: ["AwakeCore"]),
         .executableTarget(
-            name: "Awake",
+            name: "AwakeMenuBar",
             dependencies: ["AwakeApp", "AwakeCore", "AwakeDaemon"],
             path: "Sources/AwakeMenu",
             exclude: ["Info.plist"],
