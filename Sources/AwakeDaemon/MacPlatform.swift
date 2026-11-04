@@ -44,9 +44,10 @@ final class MacActivityWatch {
             watching[key] = nil
         }
         for path in paths {
-            let target = FileManager.default.fileExists(atPath: path)
+            let lexical = FileManager.default.fileExists(atPath: path)
                 ? path
                 : URL(fileURLWithPath: path).deletingLastPathComponent().path
+            let target = canonicalPath(lexical) ?? lexical
             if watching[path] == target, sources[path] != nil {
                 continue
             }

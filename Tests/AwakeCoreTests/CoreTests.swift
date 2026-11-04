@@ -498,9 +498,8 @@ private func clock(at wall: Date, monotonic: TimeInterval = 1_000) -> ManualCloc
     let resolved = try resolveWatchPath(missing)
     #expect(resolved.exists == false)
     let name = URL(fileURLWithPath: missing).lastPathComponent
-    let canonicalParent = URL(fileURLWithPath: "/tmp").resolvingSymlinksInPath().standardizedFileURL.path
-    let expected = URL(fileURLWithPath: canonicalParent).appendingPathComponent(name).path
-    #expect(resolved.path == expected)
+    let parent = try #require(canonicalPath("/tmp"))
+    #expect(resolved.path == (parent == "/" ? "/\(name)" : "\(parent)/\(name)"))
     let companions = downloadCompanions(for: "/tmp/report.pdf")
     #expect(companions.partialPaths.contains("/tmp/report.pdf.crdownload"))
     let fromPartial = downloadCompanions(for: "/tmp/report.pdf.crdownload")
