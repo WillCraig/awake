@@ -325,6 +325,7 @@ private func clock(at wall: Date, monotonic: TimeInterval = 1_000) -> ManualCloc
     #expect(!engine.status().effective.keepingDisplayAwake)
     #expect(engine.status().effective.keepingSystemAwake)
     #expect(engine.status().assertions.preventUserIdleSystemSleep.active)
+    #expect(!backend.userActivityHeld)
 
     _ = try engine.release(.owner("cli"))
     #expect(!engine.status().effective.keepingSystemAwake)
@@ -454,6 +455,39 @@ private func clock(at wall: Date, monotonic: TimeInterval = 1_000) -> ManualCloc
     #expect(decoded.holds[0].reason == "rendering")
 }
 
+@Test func userActivityEndsWithTheLastDisplayHold() throws {
+    let backend = InMemoryPowerAssertionBackend()
+    let manual = clock(at: date(2026, 11, 4, 14, 0))
+    let engine = try makeEngine(backend: backend, clock: manual)
+    let peer = PeerCredential(uid: 1, pid: 8, processPath: "/usr/local/bin/awake", processStart: "1.000000")
+    let first = try engine.create(
+        CreateCommand(owner: "cli", reason: "demo", display: true, mode: .duration(seconds: 600)),
+        peer: peer
+    )
+    let second = try engine.create(
+        CreateCommand(owner: "cursor", reason: "also", display: true, mode: .duration(seconds: 600)),
+        peer: peer
+    )
+    #expect(backend.userActivityHeld)
+    _ = try engine.release(.id(first.hold.id))
+    #expect(backend.userActivityHeld)
+    #expect(engine.status().effective.keepingDisplayAwake)
+    _ = try engine.release(.id(second.hold.id))
+    #expect(!backend.userActivityHeld)
+    #expect(!engine.status().effective.keepingDisplayAwake)
+
+    let expiring = try engine.create(
+        CreateCommand(owner: "cli", reason: "brief", display: true, mode: .duration(seconds: 30)),
+        peer: peer
+    )
+    #expect(backend.userActivityHeld)
+    manual.advance(31)
+    let events = try engine.tick()
+    #expect(events.contains { $0.id == expiring.hold.id && $0.state == .expired })
+    #expect(!backend.userActivityHeld)
+    #expect(backend.snapshot().isEmpty)
+}
+
 @Test func pathsRefuseRootHomeAndUnresolvedRelatives() throws {
     #expect(throws: AwakeFailure.self) { try resolveWatchPath("/") }
     #expect(throws: AwakeFailure.self) { try resolveWatchPath("") }
@@ -463,7 +497,10 @@ private func clock(at wall: Date, monotonic: TimeInterval = 1_000) -> ManualCloc
     let missing = "/tmp/awake-missing-\(UUID().uuidString)"
     let resolved = try resolveWatchPath(missing)
     #expect(resolved.exists == false)
-    #expect(resolved.path == missing)
+    let name = URL(fileURLWithPath: missing).lastPathComponent
+    let canonicalParent = URL(fileURLWithPath: "/tmp").resolvingSymlinksInPath().standardizedFileURL.path
+    let expected = URL(fileURLWithPath: canonicalParent).appendingPathComponent(name).path
+    #expect(resolved.path == expected)
     let companions = downloadCompanions(for: "/tmp/report.pdf")
     #expect(companions.partialPaths.contains("/tmp/report.pdf.crdownload"))
     let fromPartial = downloadCompanions(for: "/tmp/report.pdf.crdownload")
