@@ -2,7 +2,7 @@
 
 Agent-first keep-awake for macOS. A person or an agent takes a named hold. A foreground `awake serve` process turns the live holds into one IOKit assertion per type, and `awake off` lets go.
 
-The design is [docs/PLAN.md](docs/PLAN.md). This tree is milestone M0: the core library, the assertion backend, and the CLI including `awake serve`. The menu bar (M2), the LaunchAgent (M1), and the MCP server (M3) are later PRs. Lid-closed mode is out of v1. Nothing here registers a login item or writes `pmset` settings.
+The design is [docs/PLAN.md](docs/PLAN.md). M0 is the core library and `awake serve`. M1 adds the LaunchAgent plist and `awake install` / `awake uninstall`. The menu bar (M2) and the MCP server (M3) are later. Lid-closed mode is out of v1. Nothing here writes `pmset` settings. `awake install` is the only command that can register a login item, and tests do not run it.
 
 The repo stays private. CI, when a runner is attached, is `.github/workflows/ci.yml` with `runs-on: self-hosted` only.
 
@@ -50,6 +50,8 @@ swift run awake off --all
 Also accepted, matching the plan: `--indefinite`, `--while-pid`, `--while-app`, `--while-file`, `--settle`, `--owner`, `--hard-max`, `--lease`, `--watch-pid`, and `awake heartbeat --id`.
 
 `awake off` with no selector releases holds whose owner is the default owner. It does not touch another owner's holds. `awake off --id` for an unknown id exits 3.
+
+`awake install` and `awake uninstall` are the only commands that register or remove the LaunchAgent. They are not part of build or test. `awake serve` stays in the foreground and does not install anything. A missed `--lease` expires the hold even if the watched pid is still running. Restarting `awake serve` drops holds whose hard expiry or lease passed while it was down and keeps the rest.
 
 Exit codes: 0 success, 1 usage, 2 `awake serve` is not running, 3 hold not found, 4 policy refusal, 5 the power assertion could not be created.
 
@@ -111,3 +113,60 @@ sleep 8
 ```
 
 The file hold stays up while the file is written and drops after the quiet window. `pmset -g` should still show `SleepDisabled 0`.
+
+## M1 without installing
+
+These commands use a temp socket. They do not register a LaunchAgent.
+
+```bash
+swift build
+DIR=$(mktemp -d)
+export AWAKE_STATE_DIR="$DIR"
+export AWAKE_SOCKET="$DIR/awake.sock"
+```
+
+Terminal A:
+
+```bash
+.build/debug/awake serve
+```
+
+Terminal B. The lease expires while `sleep` is still running:
+
+```bash
+sleep 300 &
+SLEEP=$!
+.build/debug/awake on --for 2h --lease 5s --watch-pid "$SLEEP" --reason "leased" --json
+sleep 8
+.build/debug/awake status --json
+ps -p "$SLEEP"
+kill "$SLEEP"
+```
+
+Restart keeps a live hold and drops one whose lease ended while serve was down:
+
+```bash
+.build/debug/awake on --for 2h --reason "stays" --json
+.build/debug/awake on --for 2h --lease 5s --watch-pid "$$" --reason "heartbeat" --json
+```
+
+Ctrl-C serve, wait 8 seconds, start `.build/debug/awake serve` again, then:
+
+```bash
+.build/debug/awake status --json
+```
+
+Only `stays` remains. Twelve-hour ceiling:
+
+```bash
+.build/debug/awake on --for 48h --reason "long" --json
+```
+
+`clamped` is true and `hardExpiresAt` is within 12 hours. `stat -f '%Lp' "$AWAKE_SOCKET"` is `600`.
+
+Will runs the login item himself, later:
+
+```bash
+awake install
+awake uninstall
+```
