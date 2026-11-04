@@ -100,13 +100,18 @@ let package = Package(
                 ),
             ]
         ),
+        .target(
+            name: "AwakeTestSupport",
+            dependencies: ["AwakeCore", "AwakeDaemon"],
+            path: "Tests/AwakeTestSupport"
+        ),
         .testTarget(
             name: "AwakeCoreTests",
             dependencies: ["AwakeCore"]
         ),
         .testTarget(
             name: "AwakeDaemonTests",
-            dependencies: ["AwakeDaemon", "AwakeCore"]
+            dependencies: ["AwakeDaemon", "AwakeCore", "AwakeTestSupport"]
         ),
         .testTarget(
             name: "AwakeCLITests",
@@ -118,7 +123,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AwakeMCPTests",
-            dependencies: ["AwakeMCP", "AwakeCore", "AwakeDaemon"]
+            dependencies: ["AwakeMCP", "AwakeCore", "AwakeDaemon", "AwakeTestSupport"]
         ),
     ]
 )

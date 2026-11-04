@@ -1,5 +1,6 @@
 import AwakeCore
 import AwakeMCP
+import AwakeTestSupport
 import Foundation
 import Testing
 
@@ -51,6 +52,28 @@ import Testing
         try planMCPRelease(holds: [mine], callerPid: 7, id: mine.id, owner: "cli", rejectsAll: false)
     }
     #expect(wrongOwner?.code == "owner_mismatch")
+}
+
+@Test func productLookupIgnoresTheToolchainAndHonorsTheOverride() {
+    let toolchain = "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/libexec/swift/pm"
+    #expect(productDirectory(fromBundlePath: toolchain) == nil)
+    #expect(productDirectory(fromBundlePath: "/tmp/awake/.build/debug/awakePackageTests.xctest") == "/tmp/awake/.build/debug")
+    #expect(productDirectory(fromBundlePath: "/tmp/awake/.build/debug/awakePackageTests.xctest/Contents/MacOS") == "/tmp/awake/.build/debug")
+
+    let fallbacks = buildProductFallbacks(name: "awake-mcp", start: URL(fileURLWithPath: #filePath))
+    #expect(fallbacks.contains { $0.hasSuffix(".build/debug/awake-mcp") })
+    #expect(fallbacks.contains { $0.hasSuffix(".build/out/Products/Debug/awake-mcp") })
+}
+
+@Test func childEnvironmentDoesNotMutateTheProcess() {
+    let before = ProcessInfo.processInfo.environment["AWAKE_SOCKET"]
+    let locations = makeIsolatedLocations()
+    let child = childEnvironment(locations: locations, base: ["AWAKE_SOCKET": "/tmp/shared.sock", "PATH": "/bin"])
+    #expect(child["AWAKE_SOCKET"] == locations.socketPath)
+    #expect(child["AWAKE_STATE_DIR"] == locations.directory.path)
+    #expect(child["AWAKE_OWNER"] == nil)
+    #expect(child["PATH"] == "/bin")
+    #expect(ProcessInfo.processInfo.environment["AWAKE_SOCKET"] == before)
 }
 
 @Test func skillNamesTheFourTools() throws {
