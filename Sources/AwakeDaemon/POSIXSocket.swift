@@ -123,9 +123,12 @@ func writeAll(_ fd: Int32, data: Data) throws {
         guard let base = raw.baseAddress else { return }
         var written = 0
         while written < data.count {
-            let n = write(fd, base.advanced(by: written), data.count - written)
+            let (n, err) = readOrWriteErrno { write(fd, base.advanced(by: written), data.count - written) }
             if n < 0 {
-                if errno == EINTR { continue }
+                if err == EINTR { continue }
+                throw AwakeFailure.daemonUnavailable("could not write to awake serve")
+            }
+            if n == 0 {
                 throw AwakeFailure.daemonUnavailable("could not write to awake serve")
             }
             written += n
@@ -137,13 +140,22 @@ func readLine(_ fd: Int32, limit: Int = 1_000_000) throws -> Data {
     var buffer = Data()
     var byte = [UInt8](repeating: 0, count: 4096)
     while !buffer.contains(10) {
-        let n = byte.withUnsafeMutableBytes { raw -> Int in
-            guard let base = raw.baseAddress else { return -1 }
-            return read(fd, base, raw.count)
+        let (n, err) = byte.withUnsafeMutableBytes { raw -> (Int, Int32) in
+            guard let base = raw.baseAddress else { return (-1, EINVAL) }
+            return readOrWriteErrno { read(fd, base, raw.count) }
         }
-        if n == 0 { break }
+        if n == 0 {
+            // A real peer close leaves errno alone. Darwin can report a
+            // receive timeout as a zero-length read with EAGAIN; that is
+            // not EOF, and treating it as one drops a live request.
+            if err == EINTR { continue }
+            if err == EAGAIN || err == EWOULDBLOCK || err == ETIMEDOUT {
+                throw AwakeFailure.daemonUnavailable("could not read from awake serve")
+            }
+            break
+        }
         if n < 0 {
-            if errno == EINTR { continue }
+            if err == EINTR { continue }
             throw AwakeFailure.daemonUnavailable("could not read from awake serve")
         }
         buffer.append(byte, count: n)
@@ -155,6 +167,12 @@ func readLine(_ fd: Int32, limit: Int = 1_000_000) throws -> Data {
         return buffer.prefix(upTo: newline)
     }
     return buffer
+}
+
+private func readOrWriteErrno(_ body: () -> Int) -> (Int, Int32) {
+    errno = 0
+    let n = body()
+    return (n, errno)
 }
 
 public func awakeTransactOrKickstart(_ request: Data, socketPath: String) throws -> Data {

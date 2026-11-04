@@ -116,11 +116,15 @@ public final class AwakeServer: @unchecked Sendable {
                 pollfd(fd: listenFD, events: Int16(POLLIN), revents: 0),
                 pollfd(fd: wakeRead, events: Int16(POLLIN), revents: 0),
             ]
-            let ready = fds.withUnsafeMutableBufferPointer { buffer in
-                poll(buffer.baseAddress, nfds_t(buffer.count), 200)
+            let polled = fds.withUnsafeMutableBufferPointer { buffer -> (Int32, Int32) in
+                errno = 0
+                let ready = poll(buffer.baseAddress, nfds_t(buffer.count), 200)
+                return (ready, errno)
             }
-            if ready < 0 {
-                if errno == EINTR { continue }
+            if polled.0 < 0 {
+                // A stale errno here used to look like a fatal poll error and
+                // tear the listen socket down, which aborts queued clients.
+                if polled.1 == EINTR { continue }
                 break
             }
             if fds[1].revents != 0 {
@@ -148,6 +152,8 @@ public final class AwakeServer: @unchecked Sendable {
     private func acceptOne() {
         let client = accept(listenFD, nil, nil)
         if client < 0 { return }
+        // One close only. The descriptor number is reused by the next
+        // socket() in this process, so a second close drops that connection.
         defer { close(client) }
         setReceiveTimeout(client, seconds: 5)
         guard let peer = peers.credential(for: client) else {
@@ -155,7 +161,6 @@ public final class AwakeServer: @unchecked Sendable {
             return
         }
         if !peerIsAllowed(peerUID: peer.uid, daemonUID: peers.daemonUID) {
-            close(client)
             return
         }
         do {
@@ -220,13 +225,18 @@ public final class AwakeServer: @unchecked Sendable {
         #if os(macOS)
         pidWatch.sync(pids: []) {}
         #endif
-        if listenFD >= 0 {
-            close(listenFD)
-            listenFD = -1
-        }
-        if wakeRead >= 0 { close(wakeRead); wakeRead = -1 }
-        if wakeWrite >= 0 { close(wakeWrite); wakeWrite = -1 }
+        closeOwned(&listenFD)
+        closeOwned(&wakeRead)
+        closeOwned(&wakeWrite)
         _ = locations.socketPath.withCString { unlink($0) }
+    }
+
+    private func closeOwned(_ fd: inout Int32) {
+        let current = fd
+        fd = -1
+        if current >= 0 {
+            close(current)
+        }
     }
 
     private func log(_ message: String) {

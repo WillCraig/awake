@@ -69,6 +69,86 @@ import Glibc
     #expect(processStillAlive(selfPid))
 }
 
+@Test func rapidRequestsSurviveALeaseSweep() throws {
+    let daemon = try IsolatedDaemon()
+    defer { daemon.cleanup() }
+    let socket = daemon.locations.socketPath
+    let selfPid = Int32(ProcessInfo.processInfo.processIdentifier)
+    _ = try retrying {
+        try awakeTransact(
+            try encodeRequest(.create(CreateCommand(
+                owner: "lease",
+                reason: "short",
+                mode: .duration(seconds: 30),
+                leaseSeconds: 1,
+                watchPid: selfPid
+            ))),
+            socketPath: socket
+        )
+    }
+
+    let failures = FailureList()
+    let group = DispatchGroup()
+    for _ in 0..<4 {
+        group.enter()
+        Thread {
+            defer { group.leave() }
+            for _ in 0..<50 {
+                do {
+                    _ = try awakeTransact(try encodeRequest(.status), socketPath: socket)
+                    let created = try decodeCreate(try awakeTransact(
+                        try encodeRequest(.create(CreateCommand(owner: "churn", reason: "blip", mode: .duration(seconds: 30)))),
+                        socketPath: socket
+                    ))
+                    _ = try awakeTransact(try encodeRequest(.release(.id(created.hold.id))), socketPath: socket)
+                } catch {
+                    failures.add(String(describing: error))
+                }
+            }
+        }.start()
+    }
+    group.wait()
+    #expect(failures.values.isEmpty)
+
+    let dropped = try waitUntil(timeout: 5) {
+        let status = try decodeStatus(try awakeTransact(try encodeRequest(.status), socketPath: socket))
+        return !status.holds.contains { $0.owner == "lease" }
+    }
+    #expect(dropped)
+    #expect(processStillAlive(selfPid))
+}
+
+@Test func rejectedPeerCloseDoesNotDropAnotherSocket() throws {
+    let good = try IsolatedDaemon()
+    defer { good.cleanup() }
+    let peer = PeerCredential(uid: 10, pid: 20, processPath: "/tmp/other", processStart: "1.000000")
+    let bad = try IsolatedDaemon(peers: FixedPeerAuthenticator(peer: peer, daemonUID: 11))
+    defer { bad.cleanup() }
+
+    let goodSocket = good.locations.socketPath
+    let badSocket = bad.locations.socketPath
+    let failures = FailureList()
+    let group = DispatchGroup()
+    for _ in 0..<8 {
+        group.enter()
+        Thread {
+            defer { group.leave() }
+            for _ in 0..<400 {
+                do {
+                    _ = try awakeTransact(try encodeRequest(.status), socketPath: goodSocket)
+                } catch {
+                    failures.add(String(describing: error))
+                }
+            }
+        }.start()
+    }
+    for _ in 0..<400 {
+        _ = try? awakeTransact(try encodeRequest(.status), socketPath: badSocket)
+    }
+    group.wait()
+    #expect(failures.values.isEmpty)
+}
+
 @Test func heartbeatExpiresWhileTheWatchedProcessIsAlive() throws {
     let daemon = try IsolatedDaemon()
     defer { daemon.cleanup() }
@@ -133,6 +213,23 @@ import Glibc
     for relative in files {
         let text = try String(contentsOf: tests.appendingPathComponent(relative), encoding: .utf8)
         #expect(!text.contains(service))
+    }
+}
+
+private final class FailureList: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String] = []
+
+    func add(_ item: String) {
+        lock.lock()
+        items.append(item)
+        lock.unlock()
+    }
+
+    var values: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return items
     }
 }
 
