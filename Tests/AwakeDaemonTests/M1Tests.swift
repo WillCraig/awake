@@ -1,5 +1,6 @@
 import AwakeCore
 import AwakeDaemon
+import AwakeTestSupport
 import Foundation
 import Testing
 #if canImport(Darwin)
@@ -12,42 +13,30 @@ import Glibc
     #expect(peerIsAllowed(peerUID: 10, daemonUID: 10))
     #expect(!peerIsAllowed(peerUID: 10, daemonUID: 11))
 
-    let directory = "/tmp/awake-uid-\(UUID().uuidString)"
-    let socket = directory + "/awake.sock"
-    defer { try? FileManager.default.removeItem(atPath: directory) }
     let peer = PeerCredential(uid: 10, pid: 20, processPath: "/tmp/other", processStart: "1.000000")
-    let server = try AwakeServer(
-        locations: AwakeLocations(directory: URL(fileURLWithPath: directory), socketPath: socket),
-        peers: FixedPeerAuthenticator(peer: peer, daemonUID: 11)
-    )
-    try server.startForTests()
-    defer { server.stopForTests() }
+    let daemon = try IsolatedDaemon(peers: FixedPeerAuthenticator(peer: peer, daemonUID: 11))
+    defer { daemon.cleanup() }
     let failure = #expect(throws: AwakeFailure.self) {
-        try retry {
-            try awakeTransact(
-                try encodeRequest(.status),
-                socketPath: socket
-            )
+        try retrying {
+            try awakeTransact(try encodeRequest(.status), socketPath: daemon.locations.socketPath)
         }
     }
     #expect(failure?.code == "daemon_unavailable")
 }
 
 @Test func restartDropsExpiredLeaseAndKeepsTheRemainder() throws {
-    let directory = "/tmp/awake-restart-\(UUID().uuidString)"
-    let socket = directory + "/awake.sock"
-    let state = URL(fileURLWithPath: directory).appendingPathComponent("state.json")
-    defer { try? FileManager.default.removeItem(atPath: directory) }
-    let server = try AwakeServer(locations: AwakeLocations(directory: URL(fileURLWithPath: directory), socketPath: socket))
-    try server.startForTests()
+    let daemon = try IsolatedDaemon()
+    defer { daemon.cleanup() }
+    let socket = daemon.locations.socketPath
+    let state = daemon.locations.directory.appendingPathComponent("state.json")
     let selfPid = Int32(ProcessInfo.processInfo.processIdentifier)
-    _ = try retry {
+    _ = try retrying {
         try awakeTransact(
             try encodeRequest(.create(CreateCommand(owner: "cli", reason: "stays", mode: .duration(seconds: 7200)))),
             socketPath: socket
         )
     }
-    _ = try awakeTransact(
+    let leased = try decodeCreate(try awakeTransact(
         try encodeRequest(.create(CreateCommand(
             owner: "cli",
             reason: "heartbeat",
@@ -56,18 +45,23 @@ import Glibc
             watchPid: selfPid
         ))),
         socketPath: socket
-    )
-    server.stopForTests()
+    ))
+    daemon.stop()
     let saved = try String(contentsOf: state, encoding: .utf8)
     #expect(saved.contains("heartbeat"))
     #expect(saved.contains("stays"))
-    Thread.sleep(forTimeInterval: 6)
+    let expiry = try #require(leased.hold.lease.expiresAt)
+    let expired = waitUntil(timeout: 30) { Date() > expiry.addingTimeInterval(0.25) }
+    #expect(expired)
     #expect(processStillAlive(selfPid))
 
-    let restarted = try AwakeServer(locations: AwakeLocations(directory: URL(fileURLWithPath: directory), socketPath: socket))
+    let restarted = try AwakeServer(
+        locations: daemon.locations,
+        backend: InMemoryPowerAssertionBackend()
+    )
     try restarted.startForTests()
     defer { restarted.stopForTests() }
-    let status = try decodeStatus(try retry {
+    let status = try decodeStatus(try retrying {
         try awakeTransact(try encodeRequest(.status), socketPath: socket)
     })
     #expect(status.holds.map(\.reason) == ["stays"])
@@ -75,15 +69,92 @@ import Glibc
     #expect(processStillAlive(selfPid))
 }
 
-@Test func heartbeatExpiresWhileTheWatchedProcessIsAlive() throws {
-    let directory = "/tmp/awake-lease-\(UUID().uuidString)"
-    let socket = directory + "/awake.sock"
-    defer { try? FileManager.default.removeItem(atPath: directory) }
-    let server = try AwakeServer(locations: AwakeLocations(directory: URL(fileURLWithPath: directory), socketPath: socket))
-    try server.startForTests()
-    defer { server.stopForTests() }
+@Test func rapidRequestsSurviveALeaseSweep() throws {
+    let daemon = try IsolatedDaemon()
+    defer { daemon.cleanup() }
+    let socket = daemon.locations.socketPath
     let selfPid = Int32(ProcessInfo.processInfo.processIdentifier)
-    _ = try retry {
+    _ = try retrying {
+        try awakeTransact(
+            try encodeRequest(.create(CreateCommand(
+                owner: "lease",
+                reason: "short",
+                mode: .duration(seconds: 30),
+                leaseSeconds: 1,
+                watchPid: selfPid
+            ))),
+            socketPath: socket
+        )
+    }
+
+    let failures = FailureList()
+    let group = DispatchGroup()
+    for _ in 0..<4 {
+        group.enter()
+        Thread {
+            defer { group.leave() }
+            for _ in 0..<50 {
+                do {
+                    _ = try awakeTransact(try encodeRequest(.status), socketPath: socket)
+                    let created = try decodeCreate(try awakeTransact(
+                        try encodeRequest(.create(CreateCommand(owner: "churn", reason: "blip", mode: .duration(seconds: 30)))),
+                        socketPath: socket
+                    ))
+                    _ = try awakeTransact(try encodeRequest(.release(.id(created.hold.id))), socketPath: socket)
+                } catch {
+                    failures.add(String(describing: error))
+                }
+            }
+        }.start()
+    }
+    group.wait()
+    #expect(failures.values.isEmpty)
+
+    let dropped = try waitUntil(timeout: 5) {
+        let status = try decodeStatus(try awakeTransact(try encodeRequest(.status), socketPath: socket))
+        return !status.holds.contains { $0.owner == "lease" }
+    }
+    #expect(dropped)
+    #expect(processStillAlive(selfPid))
+}
+
+@Test func rejectedPeerCloseDoesNotDropAnotherSocket() throws {
+    let good = try IsolatedDaemon()
+    defer { good.cleanup() }
+    let peer = PeerCredential(uid: 10, pid: 20, processPath: "/tmp/other", processStart: "1.000000")
+    let bad = try IsolatedDaemon(peers: FixedPeerAuthenticator(peer: peer, daemonUID: 11))
+    defer { bad.cleanup() }
+
+    let goodSocket = good.locations.socketPath
+    let badSocket = bad.locations.socketPath
+    let failures = FailureList()
+    let group = DispatchGroup()
+    for _ in 0..<8 {
+        group.enter()
+        Thread {
+            defer { group.leave() }
+            for _ in 0..<400 {
+                do {
+                    _ = try awakeTransact(try encodeRequest(.status), socketPath: goodSocket)
+                } catch {
+                    failures.add(String(describing: error))
+                }
+            }
+        }.start()
+    }
+    for _ in 0..<400 {
+        _ = try? awakeTransact(try encodeRequest(.status), socketPath: badSocket)
+    }
+    group.wait()
+    #expect(failures.values.isEmpty)
+}
+
+@Test func heartbeatExpiresWhileTheWatchedProcessIsAlive() throws {
+    let daemon = try IsolatedDaemon()
+    defer { daemon.cleanup() }
+    let socket = daemon.locations.socketPath
+    let selfPid = Int32(ProcessInfo.processInfo.processIdentifier)
+    _ = try retrying {
         try awakeTransact(
             try encodeRequest(.create(CreateCommand(
                 owner: "cli",
@@ -95,24 +166,21 @@ import Glibc
             socketPath: socket
         )
     }
-    Thread.sleep(forTimeInterval: 3)
-    let status = try decodeStatus(try awakeTransact(try encodeRequest(.status), socketPath: socket))
-    #expect(status.holds.isEmpty)
-    #expect(!status.effective.keepingSystemAwake)
+    let dropped = try waitUntil(timeout: 10) {
+        let status = try decodeStatus(try awakeTransact(try encodeRequest(.status), socketPath: socket))
+        return status.holds.isEmpty && !status.effective.keepingSystemAwake
+    }
+    #expect(dropped)
     #expect(processStillAlive(selfPid))
 }
 
 @Test func fortyEightHoursIsClampedAtTheSocket() throws {
-    let directory = "/tmp/awake-clamp-\(UUID().uuidString)"
-    let socket = directory + "/awake.sock"
-    defer { try? FileManager.default.removeItem(atPath: directory) }
-    let server = try AwakeServer(locations: AwakeLocations(directory: URL(fileURLWithPath: directory), socketPath: socket))
-    try server.startForTests()
-    defer { server.stopForTests() }
-    let outcome = try decodeCreate(try retry {
+    let daemon = try IsolatedDaemon()
+    defer { daemon.cleanup() }
+    let outcome = try decodeCreate(try retrying {
         try awakeTransact(
             try encodeRequest(.create(CreateCommand(owner: "cli", reason: "long", mode: .duration(seconds: 48 * 3600)))),
-            socketPath: socket
+            socketPath: daemon.locations.socketPath
         )
     })
     #expect(outcome.hold.clamped)
@@ -148,6 +216,23 @@ import Glibc
     }
 }
 
+private final class FailureList: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String] = []
+
+    func add(_ item: String) {
+        lock.lock()
+        items.append(item)
+        lock.unlock()
+    }
+
+    var values: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return items
+    }
+}
+
 private func processStillAlive(_ pid: Int32) -> Bool {
     kill(pid, 0) == 0
 }
@@ -158,15 +243,4 @@ private func repoFile(_ relative: String) -> URL {
         .deletingLastPathComponent()
         .deletingLastPathComponent()
         .appendingPathComponent(relative)
-}
-
-private func retry<T>(_ body: () throws -> T) throws -> T {
-    var last: Error?
-    for _ in 0..<50 {
-        do { return try body() } catch {
-            last = error
-            Thread.sleep(forTimeInterval: 0.02)
-        }
-    }
-    throw last ?? AwakeFailure.daemonUnavailable("timed out waiting for awake serve")
 }
