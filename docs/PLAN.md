@@ -720,7 +720,7 @@ Direct distribution. Not the Mac App Store.
 | Notarization | `notarytool` submit, then staple the ticket. |
 | Sandbox | Off. The entitlement `com.apple.security.app-sandbox` is absent. |
 | Login item | `SMAppService.agent` for the daemon. The menu bar app is a second, optional login item. |
-| Layout | `Awake.app/Contents/MacOS/awake-daemon`, `awake`, `awake-mcp`, and `Awake`. Plist at `Contents/Library/LaunchAgents/com.willcraig.awake.daemon.plist`. |
+| Layout | `Awake.app/Contents/MacOS/awake-daemon`, `awake`, `awake-mcp`, and `AwakeMenuBar`. The bundle display name stays Awake (`CFBundleName` / `CFBundleDisplayName`). Plist at `Contents/Library/LaunchAgents/com.willcraig.awake.daemon.plist`. |
 | CLI on PATH | Symlinks from the app bundle. A cask `binary` stanza can do this later. |
 | Homebrew | A cask can be drafted in-repo at M4. It is not published to a public tap, and no bottle is built on GitHub infrastructure, unless Will says so. A public tap would publish a private repo. |
 | Install location | `/Applications/Awake.app` for daily use. `SMAppService` follows the bundle if it is moved; dev builds from a `swift build` directory are for `awake serve`, not for the login item. |
