@@ -173,6 +173,33 @@ public func awakeTransact(_ request: Data, socketPath: String) throws -> Data {
     return response
 }
 
+public protocol PeerAuthenticating: Sendable {
+    var daemonUID: UInt32 { get }
+    func credential(for fd: Int32) -> PeerCredential?
+}
+
+public struct SystemPeerAuthenticator: PeerAuthenticating {
+    public init() {}
+
+    public var daemonUID: UInt32 { UInt32(getuid()) }
+
+    public func credential(for fd: Int32) -> PeerCredential? {
+        peerOf(fd, processes: SystemProcessTable())
+    }
+}
+
+public struct FixedPeerAuthenticator: PeerAuthenticating {
+    public var peer: PeerCredential
+    public var daemonUID: UInt32
+
+    public init(peer: PeerCredential, daemonUID: UInt32) {
+        self.peer = peer
+        self.daemonUID = daemonUID
+    }
+
+    public func credential(for fd: Int32) -> PeerCredential? { peer }
+}
+
 func peerOf(_ fd: Int32, processes: SystemProcessTable) -> PeerCredential? {
     var uid: UInt32 = 0
     var pid: Int32 = 0

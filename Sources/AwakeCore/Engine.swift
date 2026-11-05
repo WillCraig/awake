@@ -203,6 +203,18 @@ public final class HoldEngine: @unchecked Sendable {
         try locked { try tickLocked() }
     }
 
+    public func watchedProcessIDs() -> [Int32] {
+        lock.lock()
+        defer { lock.unlock() }
+        var ids = Set<Int32>()
+        for hold in holds where hold.keepsAssertion {
+            for watched in watchedPids(of: hold) {
+                ids.insert(watched.pid)
+            }
+        }
+        return ids.sorted()
+    }
+
     public func activeFilePaths() -> [String] {
         lock.lock()
         defer { lock.unlock() }

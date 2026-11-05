@@ -15,7 +15,7 @@ struct Awake: ParsableCommand {
         commandName: "awake",
         abstract: "Keep this Mac from idle-sleeping.",
         version: Policy.productVersion,
-        subcommands: [On.self, Off.self, Status.self, Heartbeat.self, Serve.self]
+        subcommands: [On.self, Off.self, Status.self, Heartbeat.self, Serve.self, Install.self, Uninstall.self]
     )
 }
 
@@ -78,7 +78,7 @@ struct On: ParsableCommand {
         do {
             let command = try makeCreateCommand()
             let locations = currentLocations(socketFlag: global.socket)
-            let response = try awakeTransact(try encodeRequest(.create(command)), socketPath: locations.socketPath)
+            let response = try transactResilient(try encodeRequest(.create(command)), socketPath: locations.socketPath)
             let outcome = try decodeCreate(response)
             emit(try encodeCreate(outcome, timeZone: .current), json: global.json, text: renderCreate(outcome))
         } catch let failure as AwakeFailure {
@@ -153,7 +153,7 @@ struct Off: ParsableCommand {
         do {
             let selector = try makeSelector()
             let locations = currentLocations(socketFlag: global.socket)
-            let response = try awakeTransact(try encodeRequest(.release(selector)), socketPath: locations.socketPath)
+            let response = try transactResilient(try encodeRequest(.release(selector)), socketPath: locations.socketPath)
             let ids = try decodeRelease(response)
             let text = ids.isEmpty ? "released none\n" : ids.map { "released \($0.uuidString)" }.joined(separator: "\n") + "\n"
             emit(response, json: global.json, text: text)
@@ -193,7 +193,7 @@ struct Status: ParsableCommand {
     func run() throws {
         do {
             let locations = currentLocations(socketFlag: global.socket)
-            let response = try awakeTransact(try encodeRequest(.status), socketPath: locations.socketPath)
+            let response = try transactResilient(try encodeRequest(.status), socketPath: locations.socketPath)
             let status = try decodeStatus(response)
             emit(response, json: global.json, text: renderStatus(status, now: Date()))
         } catch let failure as AwakeFailure {
@@ -219,7 +219,7 @@ struct Heartbeat: ParsableCommand {
                 throw AwakeFailure.usage("hold id is not a UUID")
             }
             let locations = currentLocations(socketFlag: global.socket)
-            let response = try awakeTransact(try encodeRequest(.heartbeat(uuid)), socketPath: locations.socketPath)
+            let response = try transactResilient(try encodeRequest(.heartbeat(uuid)), socketPath: locations.socketPath)
             let hold = try decodeHoldResponse(response)
             emit(response, json: global.json, text: "renewed \(hold.id.uuidString)\n")
         } catch let failure as AwakeFailure {
@@ -239,13 +239,73 @@ struct Serve: ParsableCommand {
     func run() throws {
         let locations = currentLocations(socketFlag: global.socket)
         do {
-            let server = try AwakeServer(locations: locations)
+            let server = try AwakeServer(locations: locations, launchAgent: makeLaunchAgentController())
             FileHandle.standardError.write(Data("awake serve listening on \(locations.socketPath)\n".utf8))
             FileHandle.standardError.write(Data("pid \(ProcessInfo.processInfo.processIdentifier)\n".utf8))
             try server.run()
         } catch let failure as AwakeFailure {
             giveUp(failure, json: false)
         }
+    }
+}
+
+struct Install: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "install",
+        abstract: "Register the LaunchAgent. macOS may ask you to approve a login item."
+    )
+
+    func run() throws {
+        do {
+            try makeLaunchAgentController().register()
+            let message = "registered \(LaunchAgentContract.label)\nmacOS may ask you to approve the background item.\n"
+            FileHandle.standardOutput.write(Data(message.utf8))
+        } catch let failure as AwakeFailure {
+            giveUp(failure, json: false)
+        } catch {
+            giveUp(AwakeFailure(code: "usage", message: String(describing: error), exitCode: 1), json: false)
+        }
+    }
+}
+
+struct Uninstall: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "uninstall",
+        abstract: "Unregister the LaunchAgent."
+    )
+
+    func run() throws {
+        do {
+            try makeLaunchAgentController().unregister()
+            FileHandle.standardOutput.write(Data("unregistered \(LaunchAgentContract.label)\n".utf8))
+        } catch let failure as AwakeFailure {
+            giveUp(failure, json: false)
+        } catch {
+            giveUp(AwakeFailure(code: "usage", message: String(describing: error), exitCode: 1), json: false)
+        }
+    }
+}
+
+func transactResilient(_ request: Data, socketPath: String) throws -> Data {
+    do {
+        return try awakeTransact(request, socketPath: socketPath)
+    } catch let failure as AwakeFailure where failure.code == "daemon_unavailable" {
+        let controller = makeLaunchAgentController()
+        guard shouldKickstartDaemon(controller.currentStatus()) else {
+            throw failure
+        }
+        try makeDaemonKickstarter().kickstart()
+        let deadline = Date().addingTimeInterval(5)
+        var last = failure
+        while Date() < deadline {
+            do {
+                return try awakeTransact(request, socketPath: socketPath)
+            } catch let retry as AwakeFailure {
+                last = retry
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+        }
+        throw last
     }
 }
 

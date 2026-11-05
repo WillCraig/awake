@@ -70,6 +70,26 @@ final class MacActivityWatch {
     }
 }
 
+final class DispatchPidWatch {
+    private var sources: [Int32: DispatchSourceProcess] = [:]
+
+    func sync(pids: [Int32], onExit: @escaping () -> Void) {
+        let wanted = Set(pids)
+        for pid in sources.keys where !wanted.contains(pid) {
+            sources[pid]?.cancel()
+            sources[pid] = nil
+        }
+        for pid in pids where pid > 1 && sources[pid] == nil {
+            let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .global())
+            source.setEventHandler {
+                onExit()
+            }
+            source.resume()
+            sources[pid] = source
+        }
+    }
+}
+
 private final class VnodeWatch {
     private let fd: Int32
     private let source: DispatchSourceFileSystemObject
