@@ -76,7 +76,9 @@ fi
 rm -f "$notary_err"
 
 echo "Building release binaries with SwiftPM"
-swift build -c release --product awake --product awake-daemon --product awake-mcp --product AwakeMenuBar
+# One `swift build` invocation. Repeating --product keeps only the last
+# product, which drops awake, awake-daemon, and awake-mcp.
+swift build -c release
 
 build_dir="$root/.build/release"
 for bin in awake awake-daemon awake-mcp AwakeMenuBar; do
