@@ -6,6 +6,10 @@ The design is [docs/PLAN.md](docs/PLAN.md). M0 is the core library and `awake se
 
 The repo stays private. CI, when a runner is attached, is `.github/workflows/ci.yml` with `runs-on: self-hosted` only.
 
+## Homebrew
+
+The cask source is [packaging/homebrew/Casks/awake.rb](packaging/homebrew/Casks/awake.rb). It is not on a public tap. `WillCraig/homebrew-tap` is private. Until that tap and this repo are public, `brew install` needs `HOMEBREW_GITHUB_API_TOKEN` with access to both. The release workflow bumps the tap only when the `HOMEBREW_TAP_TOKEN` secret is set, and skips that step when it is missing.
+
 ## Package
 
 One SwiftPM package:
