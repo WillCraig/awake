@@ -74,7 +74,7 @@ import Glibc
     )
     let dryOutput = try dryRun.readToEnd()
     #expect(dryOutput.contains(home.path + "/.cursor/mcp.json"))
-    #expect(!dryOutput.contains("/Users/willy"))
+    #expect(!dryOutput.contains(FileManager.default.homeDirectoryForCurrentUser.path + "/.cursor"))
     #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".cursor/mcp.json").path))
     #expect(dryRun.process.terminationStatus == 0)
 
