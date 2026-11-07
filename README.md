@@ -1,206 +1,166 @@
 # awake
 
-Agent-first keep-awake for macOS. A person or an agent takes a named hold. A foreground `awake serve` process turns the live holds into one IOKit assertion per type, and `awake off` lets go.
+awake keeps a Mac from idle-sleeping for a named reason, then lets go. A person or an agent takes a hold. One `awake serve` process turns the live holds into IOKit power assertions. The menu bar shows the owner and the reason.
 
-The design is [docs/PLAN.md](docs/PLAN.md). M0 is the core library and `awake serve`. M1 adds the LaunchAgent plist and `awake install` / `awake uninstall`. The menu bar (M2) and the MCP server (M3) are later. Lid-closed mode is out of v1. Nothing here writes `pmset` settings. `awake install` is the only command that can register a login item, and tests do not run it.
+Closing the lid can still sleep the Mac. v1 does not change `pmset` and does not set `SleepDisabled`.
 
-The repo stays private. CI, when a runner is attached, is `.github/workflows/ci.yml` with `runs-on: self-hosted` only.
+The repository is private. Installing from the private Homebrew tap needs a GitHub token until both repositories are public.
 
-## Homebrew
-
-The cask source is [packaging/homebrew/Casks/awake.rb](packaging/homebrew/Casks/awake.rb). It is not on a public tap. `WillCraig/homebrew-tap` is private. Until that tap and this repo are public, `brew install` needs `HOMEBREW_GITHUB_API_TOKEN` with access to both. The release workflow bumps the tap only when the `HOMEBREW_TAP_TOKEN` secret is set, and skips that step when it is missing.
-
-## Package
-
-One SwiftPM package:
-
-| Target | Role |
-| --- | --- |
-| `AwakeCore` | Holds, duration and `until` parsing, the 12-hour clamp, merge rules, leases, the file-settle machine, restart decisions, the state file. No IOKit. |
-| `AwakeAssertions` | `PowerAssertionBackend`. IOKit on macOS, an in-memory backend where IOKit is absent. |
-| `AwakeDaemon` | Unix socket, peer credentials, the foreground server. |
-| `awake` | The CLI. |
-| `awake-mcp` | stdio MCP server. It does not register a LaunchAgent. |
-
-`~/Library/Application Support/awake/` holds `state.json` (mode `0600`) and `awake.sock` (mode `0600`). Override them with `AWAKE_STATE_DIR` and `AWAKE_SOCKET` so tests never touch that folder. The owner label defaults to `AWAKE_OWNER`, then `cli`.
-
-On Linux the same binary runs against the in-memory assertion backend, so `swift build` and `swift test` do not need a Mac. The IOKit and AppKit sources are behind `#if canImport(IOKit)` and `#if os(macOS)`.
-
-## Usage
+## Install with Homebrew
 
 ```bash
-swift build
+export HOMEBREW_GITHUB_API_TOKEN="a token that can read WillCraig/awake and WillCraig/homebrew-tap"
+brew tap WillCraig/tap
+brew install --cask awake
 ```
 
-Terminal A:
+`WillCraig/tap` is the private repo `WillCraig/homebrew-tap`. The cask source in this repo is [packaging/homebrew/Casks/awake.rb](packaging/homebrew/Casks/awake.rb). It copies `Awake.app` to `/Applications` and links the `awake` command from `Awake.app/Contents/MacOS/awake`.
 
-```bash
-swift run awake serve
-```
-
-Terminal B:
-
-```bash
-swift run awake on --for 2h --reason "rendering"
-swift run awake on --until 18:00 --reason "waiting for the build" --display
-swift run awake status
-swift run awake status --json
-swift run awake off
-swift run awake off --all
-```
-
-`--for` takes `2h`, `90m`, `1h30m`, or `45s`. A bare number is a usage error. `--until` is a local `HH:MM` (a time already passed rolls to the next day) or an ISO-8601 datetime (a past instant is an error and does not roll). `--display` also keeps the panel from idle-dimming. Non-interactive holds default to 2 hours and never run past 12.
-
-Also accepted, matching the plan: `--indefinite`, `--while-pid`, `--while-app`, `--while-file`, `--settle`, `--owner`, `--hard-max`, `--lease`, `--watch-pid`, and `awake heartbeat --id`.
-
-`awake off` with no selector releases holds whose owner is the default owner. It does not touch another owner's holds. `awake off --id` for an unknown id exits 3.
-
-`awake install` and `awake uninstall` are the only commands that register or remove the LaunchAgent. They are not part of build or test. `awake serve` stays in the foreground and does not install anything. A missed `--lease` expires the hold even if the watched pid is still running. Restarting `awake serve` drops holds whose hard expiry or lease passed while it was down and keeps the rest.
-
-Exit codes: 0 success, 1 usage, 2 `awake serve` is not running, 3 hold not found, 4 policy refusal, 5 the power assertion could not be created.
-
-## Check it on a Mac
-
-IOKit and AppKit are not compiled in CI here. On the Mac:
-
-```bash
-swift build
-DIR=$(mktemp -d)
-export AWAKE_STATE_DIR="$DIR"
-export AWAKE_SOCKET="$DIR/awake.sock"
-```
-
-Terminal A:
-
-```bash
-.build/debug/awake serve
-```
-
-Terminal B:
-
-```bash
-.build/debug/awake on --for 2m --reason "m0" --json
-pmset -g assertions
-```
-
-Under "Listed by owning process", the serve pid should hold `PreventUserIdleSystemSleep`, and Details should contain `cli: m0`. `SleepDisabled` in `pmset -g` stays `0`. This build never writes it.
-
-```bash
-.build/debug/awake on --until 18:00 --reason "until" --display --json
-pmset -g assertions
-```
-
-Both `PreventUserIdleSystemSleep` and `PreventUserIdleDisplaySleep` should be listed for that pid.
-
-```bash
-.build/debug/awake off --all
-pmset -g assertions
-```
-
-`PreventUserIdleSystemSleep`, `PreventUserIdleDisplaySleep`, and the one-shot `UserIsActive` assertion named `awake` should all be gone for the serve pid. Stop serve with Ctrl-C. `awake serve` does not call `SMAppService` and does not install a LaunchAgent.
-
-A pid watch and a file watch, still under `$TMPDIR` rather than `~/Downloads`:
-
-```bash
-sleep 300 &
-.build/debug/awake on --while-pid $! --reason "sleep" --json
-kill $!
-.build/debug/awake status --json
-
-f="$TMPDIR/awake-m0.bin"
-.build/debug/awake on --while-file "$f" --settle 5s --reason "file" --json
-printf x >> "$f"
-sleep 2
-printf x >> "$f"
-sleep 8
-.build/debug/awake status --json
-```
-
-The file hold stays up while the file is written and drops after the quiet window. `pmset -g` should still show `SleepDisabled 0`.
-
-## M1 without installing
-
-These commands use a temp socket. They do not register a LaunchAgent.
-
-```bash
-swift build
-DIR=$(mktemp -d)
-export AWAKE_STATE_DIR="$DIR"
-export AWAKE_SOCKET="$DIR/awake.sock"
-```
-
-Terminal A:
-
-```bash
-.build/debug/awake serve
-```
-
-Terminal B. The lease expires while `sleep` is still running:
-
-```bash
-sleep 300 &
-SLEEP=$!
-.build/debug/awake on --for 2h --lease 5s --watch-pid "$SLEEP" --reason "leased" --json
-sleep 8
-.build/debug/awake status --json
-ps -p "$SLEEP"
-kill "$SLEEP"
-```
-
-Restart keeps a live hold and drops one whose lease ended while serve was down:
-
-```bash
-.build/debug/awake on --for 2h --reason "stays" --json
-.build/debug/awake on --for 2h --lease 5s --watch-pid "$$" --reason "heartbeat" --json
-```
-
-Ctrl-C serve, wait 8 seconds, start `.build/debug/awake serve` again, then:
-
-```bash
-.build/debug/awake status --json
-```
-
-Only `stays` remains. Twelve-hour ceiling:
-
-```bash
-.build/debug/awake on --for 48h --reason "long" --json
-```
-
-`clamped` is true and `hardExpiresAt` is within 12 hours. `stat -f '%Lp' "$AWAKE_SOCKET"` is `600`.
-
-Will runs the login item himself, later:
+The cask does not register a login item. When you want the daemon at login:
 
 ```bash
 awake install
-awake uninstall
 ```
 
-## Menu bar
+macOS may ask you to approve a background item. `awake uninstall` removes that registration.
 
-`swift build` produces `.build/debug/AwakeMenuBar`. The menu shows as Awake (`CFBundleDisplayName`). It is a menu-bar agent (`LSUIElement`, no Dock icon) and a client of `awake serve`. Quitting it does not release holds. It does not call `awake install`. The binary is not named `Awake`, because that collides with the `awake` CLI on a case-insensitive disk.
+## Build from source
 
-Terminal A: `.build/debug/awake serve` with `AWAKE_STATE_DIR` and `AWAKE_SOCKET` set.
-
-Terminal B:
+Swift 6 on macOS 14 or later:
 
 ```bash
-.build/debug/AwakeMenuBar
+swift build -c release
 ```
 
-The menu lists each hold as owner, creator process, reason, and end. "Turn all off" releases every hold. "Start" can take an interactive "until I turn it off" hold or a timed one. Display is the only toggle and starts off. Quit AwakeMenuBar and check `pmset -g assertions`: the serve pid still holds the assertion.
+Binaries land in `.build/release/`: `awake`, `awake-mcp`, `awake-daemon`, and `AwakeMenuBar`. `swift test` also runs on Linux against an in-memory power backend. Signing and notarization are [docs/RELEASING.md](docs/RELEASING.md).
 
-## MCP
+## Set up agents
 
-`awake-mcp` speaks MCP over stdio. This repo does not write `~/.cursor/mcp.json` or any other client config. Will adds the server himself. For the app bundle, the command is the plan's path. For a `swift build` checkout, point `command` at `.build/debug/awake-mcp` and set `AWAKE_STATE_DIR` and `AWAKE_SOCKET` if serve is not using the default socket.
+`awake setup` finds installed agent clients and merges an `awake` MCP server into each config. Other servers are left in place. The first change keeps a `.bak` beside the file. A second run that would write the same bytes does nothing.
+
+```bash
+awake setup --dry-run
+awake setup
+awake setup --home "$HOME" --client cursor
+awake setup --uninstall
+```
+
+`$HOME` is used when it is an absolute path to a directory that exists. `FileManager.homeDirectoryForCurrentUser` is only the fallback. `--home` overrides both.
+
+Clients it knows:
+
+| Client | Config | Skill |
+| --- | --- | --- |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` | not installed; Desktop has no documented skills directory |
+| Claude Code | `~/.claude.json` | `~/.claude/skills/awake/SKILL.md` |
+| Cursor | `~/.cursor/mcp.json` | not installed |
+| Codex | `~/.codex/config.toml` | `~/.codex/skills/awake/SKILL.md` |
+| Hermes Agent | `~/.hermes/config.yaml` | `~/.hermes/skills/awake/SKILL.md` |
+| OpenClaw | `~/.openclaw/openclaw.json` | `~/.openclaw/skills/awake/SKILL.md` |
+
+The server command is `/Applications/Awake.app/Contents/MacOS/awake` with argument `mcp`. `awake-mcp` is the same server if you already point a client at that binary.
+
+OpenClaw's file is JSON5. `awake setup` rewrites it as JSON and keeps the previous file as `.bak`. Hermes comments stay put.
+
+## MCP config by hand
+
+Claude Desktop, Claude Code (`~/.claude.json`), and Cursor share this shape. Quit Claude Desktop after editing. Cursor reloads from Settings.
 
 ```json
 {
   "mcpServers": {
     "awake": {
-      "command": "/Applications/Awake.app/Contents/MacOS/awake-mcp"
+      "command": "/Applications/Awake.app/Contents/MacOS/awake",
+      "args": ["mcp"]
     }
   }
 }
 ```
 
-The tools are `create_hold`, `release_hold`, `renew_hold`, and `get_status`. `release_hold` has no "release all" argument. The skill text is `skills/awake/SKILL.md`.
+Claude Code can also take the user-scoped CLI:
+
+```bash
+claude mcp add --scope user awake -- /Applications/Awake.app/Contents/MacOS/awake mcp
+```
+
+Codex, in `~/.codex/config.toml` (the same file the Codex CLI and IDE share):
+
+```toml
+[mcp_servers.awake]
+command = "/Applications/Awake.app/Contents/MacOS/awake"
+args = ["mcp"]
+```
+
+Hermes, in `~/.hermes/config.yaml`:
+
+```yaml
+mcp_servers:
+  awake:
+    command: "/Applications/Awake.app/Contents/MacOS/awake"
+    args:
+      - mcp
+```
+
+OpenClaw, in `~/.openclaw/openclaw.json`:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "awake": {
+        "command": "/Applications/Awake.app/Contents/MacOS/awake",
+        "args": ["mcp"]
+      }
+    }
+  }
+}
+```
+
+The tools are `create_hold`, `release_hold`, `renew_hold`, and `get_status`. `release_hold` has no "release all" argument.
+
+## Skill
+
+The text is [skills/awake/SKILL.md](skills/awake/SKILL.md). `awake setup` copies it for Claude Code, Codex, Hermes, and OpenClaw. To install it by hand:
+
+```bash
+mkdir -p ~/.claude/skills/awake ~/.codex/skills/awake ~/.hermes/skills/awake ~/.openclaw/skills/awake
+cp skills/awake/SKILL.md ~/.claude/skills/awake/SKILL.md
+cp skills/awake/SKILL.md ~/.codex/skills/awake/SKILL.md
+cp skills/awake/SKILL.md ~/.hermes/skills/awake/SKILL.md
+cp skills/awake/SKILL.md ~/.openclaw/skills/awake/SKILL.md
+```
+
+## CLI
+
+```text
+awake on --for 2h --reason "rendering"
+awake on --until 18:00 --reason "waiting for the build" --display
+awake on --while-pid PID --reason "sleep"
+awake on --while-app "Google Chrome" --reason "download"
+awake on --while-file /absolute/path --settle 30s --reason "dmg"
+awake on --indefinite --reason "reading"
+awake status
+awake status --json
+awake off
+awake off --id UUID
+awake off --owner cursor
+awake off --all
+awake heartbeat --id UUID
+awake serve
+awake mcp
+awake setup [--dry-run] [--home dir] [--client name] [--uninstall]
+awake install
+awake uninstall
+```
+
+`--for` takes `2h`, `90m`, `1h30m`, or `45s`. A bare number is an error. `--until` is a local `HH:MM` (a time already passed rolls to the next day) or an ISO-8601 datetime (a past instant does not roll). `--display` also keeps the display from idle-dimming. Non-interactive holds default to 2 hours and never run past 12.
+
+`awake off` with no selector releases holds for the default owner (`AWAKE_OWNER`, or `cli`). It does not touch another owner's holds. `awake off --all` is the human escape hatch.
+
+`awake serve` stays in the foreground and does not register a login item. `awake mcp` speaks MCP on stdin and stdout. Logs go to stderr.
+
+State lives in `~/Library/Application Support/awake/` (`state.json` and `awake.sock`, both mode `0600`). Override them with `AWAKE_STATE_DIR` and `AWAKE_SOCKET`.
+
+Exit codes: 0 success, 1 usage, 2 `awake serve` is not running, 3 hold not found, 4 policy refusal, 5 the power assertion could not be created.
+
+The design is [docs/PLAN.md](docs/PLAN.md).
