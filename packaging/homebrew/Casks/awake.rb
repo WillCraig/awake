@@ -6,13 +6,15 @@ cask "awake" do
   url "https://github.com/WillCraig/awake/releases/download/v#{version}/Awake-#{version}.zip",
       verified: "github.com/WillCraig/awake/"
   name "Awake"
-  desc "Keep a Mac awake with a named, bounded hold"
+  desc "Named holds that prevent idle sleep"
   homepage "https://github.com/WillCraig/awake"
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "Awake.app"
   binary "#{appdir}/Awake.app/Contents/MacOS/awake"
+
+  zap trash: "~/Library/Application Support/awake"
 
   caveats <<~EOS
     This tap and the awake repo are private. Until they are public, export
@@ -22,8 +24,4 @@ cask "awake" do
     Installing the cask does not register a login item. Run `awake install`
     when you want the background item, and approve the prompt.
   EOS
-
-  zap trash: [
-    "~/Library/Application Support/awake",
-  ]
 end
