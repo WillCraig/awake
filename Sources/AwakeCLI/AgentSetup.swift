@@ -10,6 +10,7 @@ enum AgentClient: String, CaseIterable {
     case claudeDesktop = "claude-desktop"
     case claudeCode = "claude-code"
     case cursor
+    case codex
     case hermes
     case openclaw
 
@@ -21,6 +22,8 @@ enum AgentClient: String, CaseIterable {
             return ".claude.json"
         case .cursor:
             return ".cursor/mcp.json"
+        case .codex:
+            return ".codex/config.toml"
         case .hermes:
             return ".hermes/config.yaml"
         case .openclaw:
@@ -36,6 +39,8 @@ enum AgentClient: String, CaseIterable {
             return ".hermes/skills/awake/SKILL.md"
         case .openclaw:
             return ".openclaw/skills/awake/SKILL.md"
+        case .codex:
+            return ".codex/skills/awake/SKILL.md"
         case .claudeDesktop, .cursor:
             return nil
         }
@@ -52,6 +57,9 @@ enum AgentClient: String, CaseIterable {
         case .cursor:
             return fileExists(home, ".cursor")
                 || (probeApplications && fileExists("/Applications/Cursor.app"))
+        case .codex:
+            return fileExists(home, ".codex")
+                || (probeApplications && executableOnPath("codex"))
         case .hermes:
             return fileExists(home, ".hermes")
                 || (probeApplications && executableOnPath("hermes"))
@@ -101,12 +109,12 @@ func runAgentSetup(
     if clientNames.isEmpty {
         selected = AgentClient.allCases.filter { $0.isInstalled(home: home, probeApplications: probeApplications) }
         if selected.isEmpty {
-            return "No supported agent clients detected. Pass --client with claude-desktop, claude-code, cursor, hermes, or openclaw.\n"
+            return "No supported agent clients detected. Pass --client with claude-desktop, claude-code, cursor, codex, hermes, or openclaw.\n"
         }
     } else {
         selected = try clientNames.map { name in
             guard let client = AgentClient(rawValue: name) else {
-                throw AwakeFailure.usage("unknown client \(name). Use claude-desktop, claude-code, cursor, hermes, or openclaw.")
+                throw AwakeFailure.usage("unknown client \(name). Use claude-desktop, claude-code, cursor, codex, hermes, or openclaw.")
             }
             return client
         }
@@ -134,6 +142,8 @@ private func renderConfig(client: AgentClient, current: String, command: String,
         return try renderMCPServersJSON(current: current, command: command, uninstall: uninstall)
     case .openclaw:
         return try renderOpenClaw(current: current, command: command, uninstall: uninstall)
+    case .codex:
+        return renderCodex(current: current, command: command, uninstall: uninstall)
     case .hermes:
         return renderHermes(current: current, command: command, uninstall: uninstall)
     }
@@ -209,6 +219,69 @@ private func deleteNested(_ object: inout [String: Any], path: [String]) {
     } else {
         object[key] = child
     }
+}
+
+func resolvedSetupHome(explicit: String?) throws -> URL {
+    if let explicit {
+        return try existingAbsoluteDirectory(explicit, label: "--home")
+    }
+    if let home = ProcessInfo.processInfo.environment["HOME"], !home.isEmpty {
+        if home.hasPrefix("/"), directoryExists(home) {
+            return URL(fileURLWithPath: home, isDirectory: true)
+        }
+    }
+    return FileManager.default.homeDirectoryForCurrentUser
+}
+
+private func existingAbsoluteDirectory(_ path: String, label: String) throws -> URL {
+    if !path.hasPrefix("/") {
+        throw AwakeFailure.usage("\(label) must be an absolute path")
+    }
+    if !directoryExists(path) {
+        throw AwakeFailure.usage("\(label) is not an existing directory")
+    }
+    return URL(fileURLWithPath: path, isDirectory: true)
+}
+
+private func directoryExists(_ path: String) -> Bool {
+    var isDirectory: ObjCBool = false
+    return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
+}
+
+func renderCodex(current: String, command: String, uninstall: Bool) -> String {
+    let header = "[mcp_servers.awake]"
+    let body = [
+        header,
+        "command = \"\(tomlQuote(command))\"",
+        "args = [\"mcp\"]",
+    ]
+    var lines = splitKeepingNewline(current)
+    if let start = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == header }) {
+        var end = start + 1
+        while end < lines.count {
+            let trimmed = lines[end].trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("[") && trimmed.hasSuffix("]") {
+                break
+            }
+            end += 1
+        }
+        if uninstall {
+            lines.removeSubrange(start..<end)
+        } else {
+            lines.replaceSubrange(start..<end, with: body)
+        }
+    } else if !uninstall {
+        if let last = lines.last, !last.isEmpty {
+            lines.append("")
+        }
+        lines.append(contentsOf: body)
+    }
+    if lines.isEmpty { return "" }
+    return lines.joined(separator: "\n") + "\n"
+}
+
+private func tomlQuote(_ command: String) -> String {
+    command.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
 }
 
 func renderHermes(current: String, command: String, uninstall: Bool) -> String {

@@ -20,7 +20,7 @@ import Testing
 
     let report = try runAgentSetup(
         home: home,
-        clientNames: ["cursor", "claude-desktop", "claude-code", "hermes", "openclaw"],
+        clientNames: ["cursor", "claude-desktop", "claude-code", "codex", "hermes", "openclaw"],
         dryRun: false,
         uninstall: false,
         command: "/Applications/Awake.app/Contents/MacOS/awake",
@@ -43,6 +43,10 @@ import Testing
     #expect(FileManager.default.fileExists(atPath: resolveTest(home, ".claude/skills/awake/SKILL.md").path))
     #expect(FileManager.default.fileExists(atPath: resolveTest(home, ".hermes/skills/awake/SKILL.md").path))
     #expect(FileManager.default.fileExists(atPath: resolveTest(home, ".openclaw/skills/awake/SKILL.md").path))
+    #expect(FileManager.default.fileExists(atPath: resolveTest(home, ".codex/skills/awake/SKILL.md").path))
+    let toml = try String(contentsOf: resolveTest(home, ".codex/config.toml"), encoding: .utf8)
+    #expect(toml.contains("[mcp_servers.awake]"))
+    #expect(toml.contains("args = [\"mcp\"]"))
 }
 
 @Test func setupPreservesOtherEntriesAndIsIdempotent() throws {
@@ -165,6 +169,28 @@ import Testing
     #expect(servers["docs"] != nil)
     #expect(servers["awake"] != nil)
     #expect(try String(contentsOf: resolveTest(home, ".openclaw/skills/awake/SKILL.md"), encoding: .utf8) == "skill body\n")
+}
+
+@Test func codexTomlKeepsOtherServers() throws {
+    let home = temporaryHome()
+    defer { remove(home) }
+    let config = resolveTest(home, ".codex/config.toml")
+    try FileManager.default.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("model = \"gpt\"\n\n[mcp_servers.docs]\ncommand = \"uvx\"\n".utf8).write(to: config)
+    _ = try runAgentSetup(
+        home: home,
+        clientNames: ["codex"],
+        dryRun: false,
+        uninstall: false,
+        command: "/Applications/Awake.app/Contents/MacOS/awake",
+        skill: "skill\n",
+        probeApplications: false
+    )
+    let toml = try String(contentsOf: config, encoding: .utf8)
+    #expect(toml.contains("model = \"gpt\""))
+    #expect(toml.contains("[mcp_servers.docs]"))
+    #expect(toml.contains("[mcp_servers.awake]"))
+    #expect(toml.contains("command = \"/Applications/Awake.app/Contents/MacOS/awake\""))
 }
 
 @Test func detectsOnlyClientsPresentUnderHome() throws {

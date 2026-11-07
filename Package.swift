@@ -116,7 +116,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AwakeCLITests",
-            dependencies: ["awake", "AwakeCore"]
+            dependencies: ["awake", "AwakeCore", "AwakeTestSupport"]
         ),
         .testTarget(
             name: "AwakeAppTests",
