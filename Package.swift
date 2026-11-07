@@ -63,6 +63,7 @@ let package = Package(
             dependencies: [
                 "AwakeCore",
                 "AwakeDaemon",
+                "AwakeMCP",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             path: "Sources/AwakeCLI"
@@ -115,7 +116,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AwakeCLITests",
-            dependencies: ["awake", "AwakeCore"]
+            dependencies: ["awake", "AwakeCore", "AwakeTestSupport"]
         ),
         .testTarget(
             name: "AwakeAppTests",

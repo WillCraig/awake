@@ -1,21 +1,22 @@
 import ArgumentParser
 import AwakeCore
 import AwakeDaemon
+import AwakeMCP
 import Foundation
 
 @main
 struct AwakeMain {
-    static func main() {
-        Awake.main(normalizeLeaseArguments(Array(CommandLine.arguments.dropFirst())))
+    static func main() async {
+        await Awake.main(normalizeLeaseArguments(Array(CommandLine.arguments.dropFirst())))
     }
 }
 
-struct Awake: ParsableCommand {
+struct Awake: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "awake",
         abstract: "Keep this Mac from idle-sleeping.",
         version: Policy.productVersion,
-        subcommands: [On.self, Off.self, Status.self, Heartbeat.self, Serve.self, Install.self, Uninstall.self]
+        subcommands: [On.self, Off.self, Status.self, Heartbeat.self, Serve.self, MCPCommand.self, Install.self, Uninstall.self, Setup.self]
     )
 }
 
@@ -243,6 +244,53 @@ struct Serve: ParsableCommand {
             FileHandle.standardError.write(Data("awake serve listening on \(locations.socketPath)\n".utf8))
             FileHandle.standardError.write(Data("pid \(ProcessInfo.processInfo.processIdentifier)\n".utf8))
             try server.run()
+        } catch let failure as AwakeFailure {
+            giveUp(failure, json: false)
+        }
+    }
+}
+
+struct MCPCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "mcp",
+        abstract: "Run the stdio MCP server. awake-mcp is the same server."
+    )
+
+    func run() async throws {
+        try await runAwakeMCP()
+    }
+}
+
+struct Setup: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "setup",
+        abstract: "Add the awake MCP server to installed agent clients."
+    )
+
+    @Flag(name: .long, help: "Print the changes and write nothing.")
+    var dryRun = false
+
+    @Option(name: .long, help: "Client to configure: claude-desktop, claude-code, cursor, codex, hermes, openclaw. Repeat for more than one. Default: clients detected on this Mac.")
+    var client: [String] = []
+
+    @Option(name: .long, help: "Home directory to configure. Defaults to $HOME when that is an absolute existing directory.")
+    var home: String?
+
+    @Flag(name: .long, help: "Remove the awake MCP entry and the installed skill.")
+    var uninstall = false
+
+    func run() throws {
+        do {
+            let text = try runAgentSetup(
+                home: try resolvedSetupHome(explicit: home),
+                clientNames: client,
+                dryRun: dryRun,
+                uninstall: uninstall,
+                command: defaultMCPCommand(),
+                skill: try loadBundledSkill(),
+                probeApplications: true
+            )
+            FileHandle.standardOutput.write(Data(text.utf8))
         } catch let failure as AwakeFailure {
             giveUp(failure, json: false)
         }

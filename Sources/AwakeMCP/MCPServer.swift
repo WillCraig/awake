@@ -2,23 +2,139 @@ import AwakeCore
 import AwakeDaemon
 import Foundation
 import MCP
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 public func runAwakeMCP() async throws {
-    let server = Server(
-        name: "awake",
-        version: Policy.productVersion,
-        instructions: "Hold this Mac awake for a bounded reason, then release the hold. Do not leave a hold behind.",
-        capabilities: .init(tools: .init(listChanged: false))
-    )
-    await server.withMethodHandler(ListTools.self) { _ in
-        ListTools.Result(tools: awakeMCPTools())
+    var buffer = Data()
+    while true {
+        let chunk = readStdinChunk()
+        if let chunk {
+            buffer.append(chunk)
+        }
+        try await writeResponses(forCompleteLinesIn: &buffer, includeTrailing: chunk == nil)
+        if chunk == nil {
+            break
+        }
     }
-    await server.withMethodHandler(CallTool.self) { params in
-        await callAwakeTool(params)
+}
+
+/// Blocking read. Nil means EOF. Empty data means the read was interrupted
+/// and the caller should try again. A non-blocking read can observe EOF
+/// before bytes that are already queued, which drops a piped request.
+private func readStdinChunk() -> Data? {
+    var bytes = [UInt8](repeating: 0, count: 4096)
+    while true {
+        let count = bytes.withUnsafeMutableBytes { raw -> Int in
+            guard let base = raw.baseAddress else { return -1 }
+            return read(STDIN_FILENO, base, raw.count)
+        }
+        if count > 0 {
+            return Data(bytes.prefix(count))
+        }
+        if count == 0 {
+            return nil
+        }
+        if errno == EINTR {
+            continue
+        }
+        return nil
     }
-    let transport = StdioTransport()
-    try await server.start(transport: transport)
-    await server.waitUntilCompleted()
+}
+
+private func writeResponses(forCompleteLinesIn buffer: inout Data, includeTrailing: Bool) async throws {
+    while let newline = buffer.firstIndex(of: 10) {
+        let line = Data(buffer.prefix(upTo: newline))
+        buffer.removeSubrange(...newline)
+        try await writeResponseLine(line)
+    }
+    if includeTrailing && !buffer.allSatisfy({ $0 == 32 || $0 == 9 || $0 == 13 }) && !buffer.isEmpty {
+        let line = buffer
+        buffer.removeAll()
+        try await writeResponseLine(line)
+    }
+}
+
+private func writeResponseLine(_ line: Data) async throws {
+    guard let response = try await responseLine(for: line) else { return }
+    var output = response
+    if output.last != 10 {
+        output.append(10)
+    }
+    try FileHandle.standardOutput.write(contentsOf: output)
+}
+
+private func responseLine(for line: Data) async throws -> Data? {
+    let trimmed = line.filter { $0 != 32 && $0 != 9 && $0 != 13 }
+    if trimmed.isEmpty { return nil }
+    let object: [String: Any]
+    do {
+        object = try JSONSerialization.jsonObject(with: line) as? [String: Any] ?? [:]
+    } catch {
+        return nil
+    }
+    guard let method = object["method"] as? String else { return nil }
+    guard let id = object["id"] else { return nil }
+    let params = object["params"]
+    switch method {
+    case Initialize.name:
+        let version = requestedProtocolVersion(params)
+        let negotiated = supportedProtocolVersions.contains(version) ? version : Version.latest
+        return try envelope(id: id, result: Initialize.Result(
+            protocolVersion: negotiated,
+            capabilities: .init(tools: .init(listChanged: false)),
+            serverInfo: .init(name: "awake", version: Policy.productVersion),
+            instructions: "Hold this Mac awake for a bounded reason, then release the hold. Do not leave a hold behind."
+        ))
+    case ListTools.name:
+        return try envelope(id: id, result: ListTools.Result(tools: awakeMCPTools()))
+    case CallTool.name:
+        let decoded = try JSONDecoder().decode(CallTool.Parameters.self, from: JSONSerialization.data(withJSONObject: params ?? [:]))
+        return try envelope(id: id, result: await callAwakeTool(decoded))
+    default:
+        return try errorEnvelope(id: id, message: "unknown method \(method)")
+    }
+}
+
+private let supportedProtocolVersions: Set<String> = [
+    "2025-11-25",
+    "2025-06-18",
+    "2025-03-26",
+    "2024-11-05",
+]
+
+private func requestedProtocolVersion(_ params: Any?) -> String {
+    let dictionary = params as? [String: Any]
+    return dictionary?["protocolVersion"] as? String ?? Version.latest
+}
+
+private func envelope(id: Any, result: some Encodable) throws -> Data {
+    let encoded = try JSONEncoder.awakeMCP.encode(result)
+    let resultObject = try JSONSerialization.jsonObject(with: encoded)
+    return try JSONSerialization.data(withJSONObject: [
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": resultObject,
+    ])
+}
+
+private func errorEnvelope(id: Any, message: String) throws -> Data {
+    try JSONSerialization.data(withJSONObject: [
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": ["code": -32601, "message": message],
+    ])
+}
+
+private extension JSONEncoder {
+    static let awakeMCP: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return encoder
+    }()
 }
 
 func awakeMCPTools() -> [Tool] {
