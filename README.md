@@ -41,9 +41,11 @@ Binaries land in `.build/release/`: `awake`, `awake-mcp`, `awake-daemon`, and `A
 ```bash
 awake setup --dry-run
 awake setup
-awake setup --client cursor
+awake setup --home "$HOME" --client cursor
 awake setup --uninstall
 ```
+
+`$HOME` is used when it is an absolute path to a directory that exists. `FileManager.homeDirectoryForCurrentUser` is only the fallback. `--home` overrides both.
 
 Clients it knows:
 
@@ -52,6 +54,7 @@ Clients it knows:
 | Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` | not installed; Desktop has no documented skills directory |
 | Claude Code | `~/.claude.json` | `~/.claude/skills/awake/SKILL.md` |
 | Cursor | `~/.cursor/mcp.json` | not installed |
+| Codex | `~/.codex/config.toml` | `~/.codex/skills/awake/SKILL.md` |
 | Hermes Agent | `~/.hermes/config.yaml` | `~/.hermes/skills/awake/SKILL.md` |
 | OpenClaw | `~/.openclaw/openclaw.json` | `~/.openclaw/skills/awake/SKILL.md` |
 
@@ -78,6 +81,14 @@ Claude Code can also take the user-scoped CLI:
 
 ```bash
 claude mcp add --scope user awake -- /Applications/Awake.app/Contents/MacOS/awake mcp
+```
+
+Codex, in `~/.codex/config.toml` (the same file the Codex CLI and IDE share):
+
+```toml
+[mcp_servers.awake]
+command = "/Applications/Awake.app/Contents/MacOS/awake"
+args = ["mcp"]
 ```
 
 Hermes, in `~/.hermes/config.yaml`:
@@ -109,11 +120,12 @@ The tools are `create_hold`, `release_hold`, `renew_hold`, and `get_status`. `re
 
 ## Skill
 
-The text is [skills/awake/SKILL.md](skills/awake/SKILL.md). `awake setup` copies it for Claude Code, Hermes, and OpenClaw. To install it by hand:
+The text is [skills/awake/SKILL.md](skills/awake/SKILL.md). `awake setup` copies it for Claude Code, Codex, Hermes, and OpenClaw. To install it by hand:
 
 ```bash
-mkdir -p ~/.claude/skills/awake ~/.hermes/skills/awake ~/.openclaw/skills/awake
+mkdir -p ~/.claude/skills/awake ~/.codex/skills/awake ~/.hermes/skills/awake ~/.openclaw/skills/awake
 cp skills/awake/SKILL.md ~/.claude/skills/awake/SKILL.md
+cp skills/awake/SKILL.md ~/.codex/skills/awake/SKILL.md
 cp skills/awake/SKILL.md ~/.hermes/skills/awake/SKILL.md
 cp skills/awake/SKILL.md ~/.openclaw/skills/awake/SKILL.md
 ```
@@ -136,7 +148,7 @@ awake off --all
 awake heartbeat --id UUID
 awake serve
 awake mcp
-awake setup [--dry-run] [--client name] [--uninstall]
+awake setup [--dry-run] [--home dir] [--client name] [--uninstall]
 awake install
 awake uninstall
 ```
