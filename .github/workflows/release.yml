@@ -26,3 +26,30 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: bash scripts/release.sh
+      - name: Upload draft assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: awake-release
+          path: .build/release-dist/Awake-*
+
+  homebrew-tap:
+    needs: release
+    runs-on: [self-hosted, macOS, ARM64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download draft assets
+        uses: actions/download-artifact@v4
+        with:
+          name: awake-release
+          path: dist
+      - name: Bump the private tap, or skip
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          AWAKE_SHA256_FILE: dist
+        run: |
+          sums=$(find dist -name 'Awake-*.sha256' -print | sed -n '1p')
+          if [ -n "$sums" ]; then
+            export AWAKE_SHA256_FILE="$sums"
+          fi
+          bash scripts/bump-homebrew-tap.sh
