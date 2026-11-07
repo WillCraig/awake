@@ -6,12 +6,12 @@ import Foundation
 
 @main
 struct AwakeMain {
-    static func main() {
-        Awake.main(normalizeLeaseArguments(Array(CommandLine.arguments.dropFirst())))
+    static func main() async {
+        await Awake.main(normalizeLeaseArguments(Array(CommandLine.arguments.dropFirst())))
     }
 }
 
-struct Awake: ParsableCommand {
+struct Awake: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "awake",
         abstract: "Keep this Mac from idle-sleeping.",
@@ -250,7 +250,7 @@ struct Serve: ParsableCommand {
     }
 }
 
-struct MCPCommand: ParsableCommand {
+struct MCPCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "mcp",
         abstract: "Run the stdio MCP server. awake-mcp is the same server."
@@ -270,8 +270,11 @@ struct Setup: ParsableCommand {
     @Flag(name: .long, help: "Print the changes and write nothing.")
     var dryRun = false
 
-    @Option(name: .long, help: "Client to configure: claude-desktop, claude-code, cursor, hermes, openclaw. Repeat for more than one. Default: clients detected on this Mac.")
+    @Option(name: .long, help: "Client to configure: claude-desktop, claude-code, cursor, codex, hermes, openclaw. Repeat for more than one. Default: clients detected on this Mac.")
     var client: [String] = []
+
+    @Option(name: .long, help: "Home directory to configure. Defaults to $HOME when that is an absolute existing directory.")
+    var home: String?
 
     @Flag(name: .long, help: "Remove the awake MCP entry and the installed skill.")
     var uninstall = false
@@ -279,7 +282,7 @@ struct Setup: ParsableCommand {
     func run() throws {
         do {
             let text = try runAgentSetup(
-                home: FileManager.default.homeDirectoryForCurrentUser,
+                home: try resolvedSetupHome(explicit: home),
                 clientNames: client,
                 dryRun: dryRun,
                 uninstall: uninstall,
