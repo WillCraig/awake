@@ -1,0 +1,28 @@
+# Signs and notarizes on Will's self-hosted Mac. Never use a GitHub-hosted
+# runner (no macos-latest, no ubuntu-latest). The release is created as a draft.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to release, such as v0.1.0. Used when this run is not already on a tag."
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: [self-hosted, macOS, ARM64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sign, notarize, and attach a draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash scripts/release.sh
