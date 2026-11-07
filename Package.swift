@@ -63,6 +63,7 @@ let package = Package(
             dependencies: [
                 "AwakeCore",
                 "AwakeDaemon",
+                "AwakeMCP",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             path: "Sources/AwakeCLI"
