@@ -26,6 +26,28 @@ import Glibc
     #expect(session.process.terminationStatus == 0)
 }
 
+@Test func awakeMCPAnswersAClosedPipe() throws {
+    let initLine = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"pipe","version":"0.0.0"}}}"#
+    let listLine = #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#
+    for name in ["awake", "awake-mcp"] {
+        let binary = try builtProduct(named: name, sourceFile: #filePath)
+        let arguments = name == "awake" ? ["mcp"] : []
+        let session = try CLIChild(binary: binary, arguments: arguments, environment: ProcessInfo.processInfo.environment)
+        let output = try session.sendAndClose(lines: [initLine, listLine])
+        let responses = output.split(separator: "\n").compactMap { line -> [String: Any]? in
+            guard let data = line.data(using: .utf8) else { return nil }
+            return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        }
+        let initialize = responses.first { ($0["id"] as? Int) == 1 || ($0["id"] as? NSNumber)?.intValue == 1 }
+        let listed = responses.first { ($0["id"] as? Int) == 2 || ($0["id"] as? NSNumber)?.intValue == 2 }
+        let tools = ((listed?["result"] as? [String: Any])?["tools"] as? [[String: Any]]) ?? []
+        let names = tools.compactMap { $0["name"] as? String }
+        #expect(initialize?["result"] != nil)
+        #expect(names.sorted() == ["create_hold", "get_status", "release_hold", "renew_hold"])
+        #expect(session.process.terminationStatus == 0)
+    }
+}
+
 @Test func setupCLIUsesHomeAndLeavesOtherDirectoriesAlone() throws {
     let home = FileManager.default.temporaryDirectory.appendingPathComponent("awake-cli-home-\(UUID().uuidString)", isDirectory: true)
     let other = FileManager.default.temporaryDirectory.appendingPathComponent("awake-cli-other-\(UUID().uuidString)", isDirectory: true)
@@ -117,6 +139,16 @@ private final class CLIChild {
 
     func notify(method: String) throws {
         try send(["jsonrpc": "2.0", "method": method])
+    }
+
+    func sendAndClose(lines: [String]) throws -> String {
+        var data = Data()
+        for line in lines {
+            data.append(Data(line.utf8))
+            data.append(10)
+        }
+        try input.write(contentsOf: data)
+        return try readToEnd()
     }
 
     func readToEnd() throws -> String {
