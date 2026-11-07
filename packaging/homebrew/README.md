@@ -7,7 +7,7 @@ WillCraig/homebrew-tap is a private repository. This checkout cannot push to it.
 Until the tap and awake are public, installing needs a token that can read both private repos:
 
 ```bash
-export HOMEBREW_GITHUB_API_TOKEN="github_pat_..."
+export HOMEBREW_GITHUB_API_TOKEN="a token that can read both private repos"
 brew tap WillCraig/tap
 brew install --cask awake
 ```
