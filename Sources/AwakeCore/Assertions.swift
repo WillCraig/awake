@@ -3,6 +3,9 @@ import Foundation
 public enum AssertionKind: String, Sendable, Equatable, Hashable {
     case preventUserIdleSystemSleep
     case preventUserIdleDisplaySleep
+    /// Stronger than `preventUserIdleSystemSleep` while the display is allowed
+    /// to sleep. Only the menu session takes it.
+    case preventSystemSleep
 }
 
 public struct AssertionBackendError: Error, Equatable, Sendable {
@@ -19,6 +22,9 @@ public protocol PowerAssertionBackend: Sendable {
     func setTimeout(id: UInt32, seconds: TimeInterval) throws
     func reportedTimeout(id: UInt32) -> TimeInterval?
     func release(id: UInt32) throws
+    /// Whether the assertion is still registered with powerd. powerd can drop
+    /// an assertion (timeout, sleep/wake churn) without telling the holder.
+    func isHeld(id: UInt32) -> Bool
     func declareUserActivity() throws
     /// Drops the one-shot display wake from `declareUserActivity`.
     /// A `UserIsActive` assertion otherwise keeps the panel up after every hold is gone.
@@ -100,6 +106,20 @@ public final class InMemoryPowerAssertionBackend: PowerAssertionBackend, @unchec
         reportedTimeouts[id] = nil
     }
 
+    public func isHeld(id: UInt32) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return records[id] != nil
+    }
+
+    /// Simulates powerd dropping an assertion behind the holder's back.
+    public func drop(id: UInt32) {
+        lock.lock()
+        defer { lock.unlock() }
+        records[id] = nil
+        reportedTimeouts[id] = nil
+    }
+
     public func declareUserActivity() throws {
         lock.lock()
         defer { lock.unlock() }
@@ -123,16 +143,27 @@ struct LiveSlot: Equatable {
 struct LiveAssertions: Equatable {
     var system: LiveSlot?
     var display: LiveSlot?
+    var systemSleep: LiveSlot?
 
     func slot(_ kind: AssertionKind) -> LiveSlot? {
-        kind == .preventUserIdleSystemSleep ? system : display
+        switch kind {
+        case .preventUserIdleSystemSleep:
+            return system
+        case .preventUserIdleDisplaySleep:
+            return display
+        case .preventSystemSleep:
+            return systemSleep
+        }
     }
 
     mutating func set(_ kind: AssertionKind, _ slot: LiveSlot?) {
-        if kind == .preventUserIdleSystemSleep {
+        switch kind {
+        case .preventUserIdleSystemSleep:
             system = slot
-        } else {
+        case .preventUserIdleDisplaySleep:
             display = slot
+        case .preventSystemSleep:
+            systemSleep = slot
         }
     }
 }

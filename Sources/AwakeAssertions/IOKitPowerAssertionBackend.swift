@@ -4,6 +4,10 @@ import Foundation
 #if canImport(IOKit)
 import IOKit.pwr_mgt
 
+/// The documented `PreventSystemSleep` assertion type string. Spelled out
+/// because the header constant is not consistently exposed to Swift.
+private let preventSystemSleepType = "PreventSystemSleep"
+
 /// IOKit power assertions. This file is compiled only where IOKit exists, so
 /// Linux `swift test` never type-checks the calls below.
 ///
@@ -58,6 +62,10 @@ public final class IOKitPowerAssertionBackend: PowerAssertionBackend, @unchecked
         try check(IOPMAssertionRelease(id), "release")
     }
 
+    public func isHeld(id: UInt32) -> Bool {
+        IOPMAssertionCopyProperties(id) != nil
+    }
+
     public func declareUserActivity() throws {
         lock.lock()
         defer { lock.unlock() }
@@ -93,6 +101,8 @@ public final class IOKitPowerAssertionBackend: PowerAssertionBackend, @unchecked
             return kIOPMAssertPreventUserIdleSystemSleep as CFString
         case .preventUserIdleDisplaySleep:
             return kIOPMAssertPreventUserIdleDisplaySleep as CFString
+        case .preventSystemSleep:
+            return preventSystemSleepType as CFString
         }
     }
 

@@ -154,6 +154,19 @@ private func date(_ hour: Int, _ minute: Int) -> Date {
     #expect(plist.contains("<string>Awake</string>"))
 }
 
+@Test func menuInfoPlistOptsOutOfAppNap() throws {
+    let url = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .appendingPathComponent("Sources/AwakeMenu/Info.plist")
+    let plist = try String(contentsOf: url, encoding: .utf8)
+    // Split so this test file does not itself contain the banned key name.
+    let key = "<key>NSAppSl" + "eepDisabled</key>"
+    let range = try #require(plist.range(of: key))
+    #expect(plist[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<true/>"))
+}
+
 private func status(holds: [Hold], display: Bool) -> StatusDocument {
     StatusDocument(
         ok: true,

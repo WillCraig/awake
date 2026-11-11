@@ -67,8 +67,7 @@ private func displayRecord(_ backend: InMemoryPowerAssertionBackend) -> InMemory
     let controller = MenuSessionController(backend: backend, clock: manual, keepDisplayAwake: false)
     try controller.start(.minutes(1))
 
-    let timeout = try #require(systemRecord(backend)?.timeout)
-    #expect(abs(timeout - 60) < 1.5)
+    #expect(systemRecord(backend)?.timeout == nil)
     #expect(displayRecord(backend) == nil)
     #expect(backend.userActivityCount == 0)
     #expect(controller.session?.endsAt == date(14, 1))
@@ -89,12 +88,13 @@ private func displayRecord(_ backend: InMemoryPowerAssertionBackend) -> InMemory
     let manual = clock(at: date(14, 0))
     let controller = MenuSessionController(backend: backend, clock: manual, keepDisplayAwake: false)
     try controller.start(.hours(2))
-    #expect(abs((systemRecord(backend)?.timeout ?? 0) - 7200) < 1.5)
+    #expect(systemRecord(backend)?.timeout == nil)
+    #expect(controller.session?.endsAt == date(16, 0))
     #expect(sessionStatusTitle(try #require(controller.session), now: manual.time.wall, timeZone: zone) == "2h remaining")
 
     try controller.start(.duration(hours: 1, minutes: 30))
     #expect(backend.snapshot().filter { $0.kind == .preventUserIdleSystemSleep }.count == 1)
-    #expect(abs((systemRecord(backend)?.timeout ?? 0) - 5400) < 1.5)
+    #expect(systemRecord(backend)?.timeout == nil)
     #expect(controller.session?.endsAt == date(15, 30))
 
     #expect(throws: AwakeFailure.self) {
@@ -107,15 +107,14 @@ private func displayRecord(_ backend: InMemoryPowerAssertionBackend) -> InMemory
     #expect(controller.session?.endsAt == date(15, 30))
 }
 
-@Test func untilRollsToTomorrowAndKeepsThatTimeout() throws {
+@Test func untilRollsToTomorrow() throws {
     let backend = InMemoryPowerAssertionBackend()
     let manual = clock(at: date(18, 30))
     let controller = MenuSessionController(backend: backend, clock: manual, keepDisplayAwake: false)
     try controller.start(.until(hour: 8, minute: 0))
     let ends = try #require(controller.session?.endsAt)
     #expect(ends == date(8, 0, day: 5))
-    let expected = ends.timeIntervalSince(manual.time.wall)
-    #expect(abs((systemRecord(backend)?.timeout ?? 0) - expected) < 1.5)
+    #expect(systemRecord(backend)?.timeout == nil)
     #expect(sessionStatusTitle(try #require(controller.session), now: manual.time.wall, timeZone: zone) == "Until 08:00")
 }
 
@@ -127,15 +126,19 @@ private func displayRecord(_ backend: InMemoryPowerAssertionBackend) -> InMemory
     let system = try #require(controller.systemAssertionID)
     #expect(controller.displayAssertionID == nil)
 
+    #expect(controller.systemSleepAssertionID != nil)
+
     try controller.setKeepDisplayAwake(true)
     #expect(controller.systemAssertionID == system)
     #expect(controller.displayAssertionID != nil)
+    #expect(controller.systemSleepAssertionID == nil)
     #expect(controller.session?.display == true)
     #expect(backend.userActivityHeld)
 
     try controller.setKeepDisplayAwake(false)
     #expect(controller.systemAssertionID == system)
     #expect(controller.displayAssertionID == nil)
+    #expect(controller.systemSleepAssertionID != nil)
     #expect(!backend.userActivityHeld)
     #expect(systemRecord(backend) != nil)
 }
@@ -381,6 +384,10 @@ private final class SelectiveBackend: PowerAssertionBackend, @unchecked Sendable
 
     func release(id: UInt32) throws {
         try inner.release(id: id)
+    }
+
+    func isHeld(id: UInt32) -> Bool {
+        inner.isHeld(id: id)
     }
 
     func declareUserActivity() throws {
