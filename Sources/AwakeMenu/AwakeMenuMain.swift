@@ -4,6 +4,41 @@ import AwakeApp
 import AwakeAssertions
 import AwakeCore
 import AwakeDaemon
+import os
+
+private let sessionLogger = Logger(subsystem: "pro.willc.awake", category: "menu-session")
+
+/// Holds an activity assertion and blocks automatic termination for the whole
+/// session. The power assertions belong to this process, so an App Nap or a
+/// reaped accessory app would drop them mid-session.
+final class ProcessSessionKeepAlive: SessionKeepAlive, @unchecked Sendable {
+    private let lock = NSLock()
+    private var activity: NSObjectProtocol?
+    private var terminationReason: String?
+
+    func begin(reason: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard activity == nil else { return }
+        let info = ProcessInfo.processInfo
+        activity = info.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: reason)
+        info.disableAutomaticTermination(reason)
+        terminationReason = reason
+    }
+
+    func end() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let token = activity else { return }
+        let info = ProcessInfo.processInfo
+        info.endActivity(token)
+        if let reason = terminationReason {
+            info.enableAutomaticTermination(reason)
+        }
+        activity = nil
+        terminationReason = nil
+    }
+}
 
 /// The status item keeps `MenuSessionController` for the process lifetime.
 /// Closing the menu does not end the session. The previous menu only sent a
@@ -44,7 +79,16 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller = MenuSessionController(
             backend: IOKitPowerAssertionBackend(),
             clock: SystemClock(),
-            keepDisplayAwake: stored ?? true
+            keepDisplayAwake: stored ?? true,
+            keepAlive: ProcessSessionKeepAlive(),
+            log: { level, message in
+                switch level {
+                case .info:
+                    sessionLogger.info("\(message, privacy: .public)")
+                case .error:
+                    sessionLogger.error("\(message, privacy: .public)")
+                }
+            }
         )
         socketPath = resolveLocations(socketFlag: nil, environment: ProcessInfo.processInfo.environment).socketPath
         super.init()
@@ -96,6 +140,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ended = try controller.tick(appRunning: appRunning, file: file)
         } catch {
             ended = nil
+            sessionLogger.error("session tick failed: \(String(describing: error), privacy: .public)")
         }
         if ended != nil {
             lastError = nil
