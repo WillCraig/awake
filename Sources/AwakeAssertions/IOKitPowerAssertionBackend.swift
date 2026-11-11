@@ -6,6 +6,13 @@ import IOKit.pwr_mgt
 
 /// IOKit power assertions. This file is compiled only where IOKit exists, so
 /// Linux `swift test` never type-checks the calls below.
+///
+/// `create` returns an assertion ID and does not retain it. The caller keeps
+/// that ID for the whole session and passes it to `release` when the session
+/// ends. Dropping the ID on the floor leaks the assertion until this process
+/// exits. Releasing it from a short-lived object's `deinit` drops it as soon
+/// as the menu closes. `PreventUserIdleSystemSleep` and
+/// `PreventUserIdleDisplaySleep` do not keep a closed laptop awake.
 public final class IOKitPowerAssertionBackend: PowerAssertionBackend, @unchecked Sendable {
     private let lock = NSLock()
     private var userActivityID: IOPMAssertionID = 0

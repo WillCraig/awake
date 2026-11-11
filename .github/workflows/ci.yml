@@ -9,7 +9,7 @@ on:
 
 jobs:
   swift:
-    runs-on: self-hosted
+    runs-on: [self-hosted, macOS]
     steps:
       - uses: actions/checkout@v4
       - name: Reject case-only name collisions

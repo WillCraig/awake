@@ -3,7 +3,7 @@ import PackageDescription
 
 // One package for the whole product. M0 is the core and `awake serve`.
 // M1 adds `awake-daemon` and the LaunchAgent plist. M2 adds AwakeMenuBar.
-// M3 adds `awake-mcp`. SwiftUI stays in Sources/AwakeMenu behind `os(macOS)`.
+// M3 adds `awake-mcp`. The menu bar is AppKit, behind `os(macOS)`.
 // MCP SDK types stay in AwakeMCP. `awake install` is the only path that
 // can call SMAppService.register().
 let package = Package(
@@ -84,11 +84,10 @@ let package = Package(
         .target(name: "AwakeApp", dependencies: ["AwakeCore"]),
         .executableTarget(
             name: "AwakeMenuBar",
-            dependencies: ["AwakeApp", "AwakeCore", "AwakeDaemon"],
+            dependencies: ["AwakeApp", "AwakeCore", "AwakeAssertions", "AwakeDaemon"],
             path: "Sources/AwakeMenu",
             exclude: ["Info.plist"],
             linkerSettings: [
-                .linkedFramework("SwiftUI", .when(platforms: [.macOS])),
                 .linkedFramework("AppKit", .when(platforms: [.macOS])),
                 .unsafeFlags(
                     [
