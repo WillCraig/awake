@@ -1,219 +1,421 @@
 #if os(macOS)
+import AppKit
 import AwakeApp
+import AwakeAssertions
 import AwakeCore
 import AwakeDaemon
-import SwiftUI
 
+/// The status item keeps `MenuSessionController` for the process lifetime.
+/// Closing the menu does not end the session. The previous menu only sent a
+/// socket request and never retained an assertion ID, so with `awake serve`
+/// not running every item left the Mac free to idle-sleep.
 @main
-struct AwakeMenuApp: App {
-    @StateObject private var store = MenuStore()
-
-    var body: some Scene {
-        // No WindowGroup. Quitting this process does not release holds.
-        MenuBarExtra {
-            MenuBarView(store: store)
-        } label: {
-            Image(systemName: store.iconIsActive ? "cup.and.saucer.fill" : "cup.and.saucer")
-                .symbolRenderingMode(.monochrome)
-                .help(store.tooltip)
+enum AwakeMenuMain {
+    static func main() {
+        // Process entry is the main thread, which owns the status item.
+        MainActor.assumeIsolated {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            app.delegate = AwakeMenuDelegate.shared
+            app.run()
         }
-        .menuBarExtraStyle(.window)
     }
 }
 
 @MainActor
-final class MenuStore: ObservableObject {
-    @Published private(set) var presentation = MenuPresentation(
-        idleLine: MenuCopy.idle,
-        rows: [],
-        displayLine: nil,
-        footer: nil,
-        tooltip: nil,
-        iconIsActive: false
-    )
-    @Published private(set) var message: String?
-    @Published var reason = ""
-    @Published var choice = MenuChoice.indefinite
-    @Published var duration = "1h"
-    @Published var until = "18:00"
-    @Published var display = false
+final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    static let shared = AwakeMenuDelegate()
+    static let displayDefaultsKey = "keepDisplayAwake"
 
-    var iconIsActive: Bool { presentation.iconIsActive }
-    var tooltip: String { presentation.tooltip ?? MenuCopy.idle }
-
+    private let controller: MenuSessionController
+    private let prober = WatchedFileProber()
     private let socketPath: String
+    private var statusItem: NSStatusItem?
+    private var timer: Timer?
+    private var otherHolds: [String] = []
+    private var lastError: String?
+    private var menuOpen = false
+    private var pulses = 0
+    private var settingsWindow: NSWindow?
+    private var settingsCheckbox: NSButton?
 
-    init() {
+    private override init() {
+        let stored = UserDefaults.standard.object(forKey: Self.displayDefaultsKey) as? Bool
+        controller = MenuSessionController(
+            backend: IOKitPowerAssertionBackend(),
+            clock: SystemClock(),
+            keepDisplayAwake: stored ?? true
+        )
         socketPath = resolveLocations(socketFlag: nil, environment: ProcessInfo.processInfo.environment).socketPath
-        Task { @MainActor in
-            while !Task.isCancelled {
-                self.refresh()
-                try? await Task.sleep(for: .seconds(2))
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        installMainMenu()
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        let menu = NSMenu()
+        menu.delegate = self
+        menu.autoenablesItems = false
+        item.menu = menu
+        statusItem = item
+        applyIcon()
+        timer = Timer.scheduledTimer(timeInterval: 1, target: self, selector: #selector(pulse), userInfo: nil, repeats: true)
+        pollOtherHolds()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        timer?.invalidate()
+        try? controller.end()
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        menuOpen = true
+        rebuild(menu)
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        menuOpen = false
+    }
+
+    @objc private func pulse() {
+        let kind = controller.session?.kind
+        let appRunning: Bool
+        let file: FileProbe?
+        if case .whileApp(let bundleId, let name) = kind {
+            appRunning = workspaceIsRunning(bundleId: bundleId, name: name)
+            file = nil
+        } else if case .whileFile(let path, _) = kind {
+            appRunning = true
+            file = prober.probe(path: path)
+        } else {
+            appRunning = true
+            file = nil
+        }
+        let ended: SessionEndReason?
+        do {
+            ended = try controller.tick(appRunning: appRunning, file: file)
+        } catch {
+            ended = nil
+        }
+        if ended != nil {
+            lastError = nil
+        }
+        applyIcon()
+        if menuOpen, let menu = statusItem?.menu {
+            if controller.session == nil, ended != nil {
+                rebuild(menu)
+            } else if let session = controller.session, let header = menu.item(withTag: 1) {
+                header.title = sessionStatusTitle(session, now: Date(), timeZone: .current)
             }
         }
-        refresh()
+        pulses += 1
+        if pulses % 2 == 0 {
+            pollOtherHolds()
+        }
     }
 
-    func refresh() {
-        let socketPath = socketPath
-        Task {
-            let fetched = await Task.detached {
-                Result<StatusDocument, Error> {
-                    let data = try awakeTransact(try encodeRequest(.status), socketPath: socketPath)
-                    return try decodeStatus(data)
-                }
-            }.value
-            switch fetched {
-            case .success(let status):
-                presentation = presentMenu(status, now: Date(), timeZone: .current)
-                message = nil
-            case .failure:
-                presentation = MenuPresentation(
-                    idleLine: MenuCopy.idle,
-                    rows: [],
-                    displayLine: nil,
-                    footer: nil,
-                    tooltip: nil,
-                    iconIsActive: false
-                )
-                message = MenuCopy.daemonDown
+    @objc private func runCommand(_ sender: NSMenuItem) {
+        guard let token = sender.representedObject as? MenuToken else { return }
+        switch token.action {
+        case .end:
+            try? controller.end()
+            lastError = nil
+        case .display:
+            toggleDisplay()
+        case .settings:
+            showSettings()
+        case .about:
+            NSApp.activate()
+            NSApp.orderFrontStandardAboutPanel(nil)
+        case .quit:
+            NSApp.terminate(nil)
+        case .whileFile:
+            chooseFile()
+        case .start(let request):
+            begin(request)
+        case .ignore:
+            break
+        }
+        applyIcon()
+    }
+
+    @objc private func settingsDisplayChanged(_ sender: NSButton) {
+        do {
+            try controller.setKeepDisplayAwake(sender.state == .on)
+            UserDefaults.standard.set(controller.keepDisplayAwake, forKey: Self.displayDefaultsKey)
+            lastError = nil
+        } catch {
+            sender.state = controller.keepDisplayAwake ? .on : .off
+            lastError = describe(error)
+            NSSound.beep()
+        }
+        applyIcon()
+    }
+
+    private func applyHoldTitles(_ titles: [String]) {
+        otherHolds = titles
+        applyIcon()
+    }
+
+    private func begin(_ request: SessionRequest) {
+        do {
+            try controller.start(request)
+            lastError = nil
+        } catch {
+            lastError = describe(error)
+            NSSound.beep()
+        }
+    }
+
+    private func toggleDisplay() {
+        do {
+            try controller.setKeepDisplayAwake(!controller.keepDisplayAwake)
+            UserDefaults.standard.set(controller.keepDisplayAwake, forKey: Self.displayDefaultsKey)
+            settingsCheckbox?.state = controller.keepDisplayAwake ? .on : .off
+            lastError = nil
+        } catch {
+            lastError = describe(error)
+            NSSound.beep()
+        }
+    }
+
+    private func chooseFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Watch"
+        NSApp.activate()
+        guard panel.runModal() == .OK, let path = panel.url?.path else { return }
+        begin(.whileFile(path: path, settleSeconds: Policy.defaultSettleSeconds))
+    }
+
+    private func submitOtherTime(until: Bool, hours: Int, minutes: Int) -> Bool {
+        do {
+            if until {
+                try controller.start(.until(hour: hours, minute: minutes))
+            } else {
+                try controller.start(.duration(hours: hours, minutes: minutes))
+            }
+            lastError = nil
+            applyIcon()
+            return true
+        } catch {
+            lastError = describe(error)
+            return false
+        }
+    }
+
+    private func showSettings() {
+        NSApp.activate()
+        if settingsWindow == nil {
+            settingsWindow = makeSettingsWindow()
+        }
+        settingsCheckbox?.state = controller.keepDisplayAwake ? .on : .off
+        settingsWindow?.center()
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    private func makeSettingsWindow() -> NSWindow {
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 380, height: 150))
+        let checkbox = NSButton(
+            checkboxWithTitle: "Keep display awake",
+            target: self,
+            action: #selector(settingsDisplayChanged(_:))
+        )
+        checkbox.frame = NSRect(x: 20, y: 108, width: 340, height: 24)
+        checkbox.state = controller.keepDisplayAwake ? .on : .off
+        let note = NSTextField(wrappingLabelWithString: "A session holds a power assertion until you end it, the timer runs out, or the app or download you picked finishes. Closing the lid can still sleep this Mac.")
+        note.frame = NSRect(x: 18, y: 16, width: 344, height: 84)
+        content.addSubview(checkbox)
+        content.addSubview(note)
+        settingsCheckbox = checkbox
+        let window = NSWindow(
+            contentRect: content.frame,
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Settings"
+        window.contentView = content
+        window.isReleasedWhenClosed = false
+        return window
+    }
+
+    private func rebuild(_ menu: NSMenu) {
+        menu.removeAllItems()
+        menu.autoenablesItems = false
+        if let lastError {
+            let item = NSMenuItem(title: lastError, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
+        let model = SessionMenuModel(
+            session: controller.session,
+            now: Date(),
+            timeZone: .current,
+            keepDisplayAwake: controller.keepDisplayAwake,
+            runningApps: currentApps(),
+            otherHoldTitles: otherHolds
+        )
+        for entry in sessionMenu(model) {
+            menu.addItem(makeItem(entry))
+        }
+        if controller.session != nil {
+            menu.item(at: lastError == nil ? 0 : 1)?.tag = 1
+        }
+    }
+
+    private func makeItem(_ entry: SessionMenuEntry) -> NSMenuItem {
+        switch entry {
+        case .header(let title):
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            return item
+        case .separator:
+            return .separator()
+        case .otherTime:
+            let item = NSMenuItem()
+            let form = OtherTimeForm(frame: .zero)
+            form.onContinue = { [weak self] until, hours, minutes in
+                self?.submitOtherTime(until: until, hours: hours, minutes: minutes) ?? false
+            }
+            item.view = form
+            return item
+        case .command(let command):
+            let item = NSMenuItem(title: command.title, action: #selector(runCommand(_:)), keyEquivalent: command.shortcut?.key ?? "")
+            item.target = self
+            item.isEnabled = command.enabled
+            item.state = command.checked ? .on : .off
+            if command.shortcut?.command == true {
+                item.keyEquivalentModifierMask = .command
+            }
+            item.representedObject = token(for: command)
+            if !command.enabled {
+                item.action = nil
+            }
+            return item
+        case .submenu(let title, let children):
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let submenu = NSMenu(title: title)
+            submenu.autoenablesItems = false
+            for child in children {
+                submenu.addItem(makeItem(child))
+            }
+            item.submenu = submenu
+            return item
+        }
+    }
+
+    private func token(for command: SessionMenuCommand) -> MenuToken {
+        switch command.id {
+        case "end":
+            return MenuToken(.end)
+        case "display":
+            return MenuToken(.display)
+        case "settings":
+            return MenuToken(.settings)
+        case "about":
+            return MenuToken(.about)
+        case "quit":
+            return MenuToken(.quit)
+        case "while-file":
+            return MenuToken(.whileFile)
+        default:
+            if let request = command.request {
+                return MenuToken(.start(request))
+            }
+            return MenuToken(.ignore)
+        }
+    }
+
+    private func applyIcon() {
+        guard let statusItem else { return }
+        let active = sessionMenuIconIsActive(session: controller.session, otherHoldCount: otherHolds.count)
+        let symbol = menuBarSymbol(active: active)
+        let description = active ? "Awake" : "Awake is idle"
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: description)
+        image?.isTemplate = true
+        statusItem.button?.image = image
+        if let session = controller.session {
+            statusItem.button?.toolTip = sessionStatusTitle(session, now: Date(), timeZone: .current)
+        } else if otherHolds.isEmpty {
+            statusItem.button?.toolTip = "Awake"
+        } else {
+            statusItem.button?.toolTip = otherHolds.joined(separator: "\n")
+        }
+    }
+
+    private func currentApps() -> [ListedApp] {
+        NSWorkspace.shared.runningApplications.map {
+            ListedApp(bundleIdentifier: $0.bundleIdentifier, localizedName: $0.localizedName ?? "")
+        }
+    }
+
+    private func workspaceIsRunning(bundleId: String?, name: String) -> Bool {
+        let apps = NSWorkspace.shared.runningApplications
+        if let bundleId {
+            return apps.contains { $0.bundleIdentifier == bundleId }
+        }
+        return apps.contains { ($0.localizedName ?? "").compare(name, options: [.caseInsensitive]) == .orderedSame }
+    }
+
+    private func pollOtherHolds() {
+        let path = socketPath
+        DispatchQueue.global(qos: .utility).async {
+            let titles = fetchOtherHoldTitles(socketPath: path)
+            Task { @MainActor in
+                AwakeMenuDelegate.shared.applyHoldTitles(titles)
             }
         }
     }
 
-    func startHold() {
-        let socketPath = socketPath
-        let reason = reason
-        let display = display
-        let start: MenuStart
-        switch choice {
-        case .indefinite:
-            start = .indefinite
-        case .duration:
-            start = .duration(duration)
-        case .until:
-            start = .until(until)
-        }
-        let owner = menuOwner()
-        let now = Date()
-        let zone = TimeZone.current
-        Task {
-            let result: Result<Void, Error> = await Task.detached {
-                do {
-                    let command = try makeMenuHold(
-                        reason: reason,
-                        start: start,
-                        display: display,
-                        owner: owner,
-                        now: now,
-                        timeZone: zone
-                    )
-                    _ = try awakeTransact(try encodeRequest(.create(command)), socketPath: socketPath)
-                    return .success(())
-                } catch {
-                    return .failure(error)
-                }
-            }.value
-            if case .failure(let error) = result {
-                message = error.localizedDescription
-            }
-            refresh()
-        }
+    private func installMainMenu() {
+        let appMenu = NSMenu()
+        let quit = NSMenuItem(title: "Quit Awake", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(quit)
+        let appItem = NSMenuItem()
+        appItem.submenu = appMenu
+        let main = NSMenu()
+        main.addItem(appItem)
+        NSApp.mainMenu = main
     }
 
-    func turnAllOff() {
-        release(.all)
-    }
-
-    func releaseOne(_ id: UUID) {
-        release(.id(id))
-    }
-
-    private func release(_ selector: ReleaseSelector) {
-        let socketPath = socketPath
-        Task {
-            let result: Result<Void, Error> = await Task.detached {
-                do {
-                    _ = try awakeTransact(try encodeRequest(.release(selector)), socketPath: socketPath)
-                    return .success(())
-                } catch {
-                    return .failure(error)
-                }
-            }.value
-            if case .failure(let error) = result {
-                message = error.localizedDescription
-            }
-            refresh()
+    private func describe(_ error: Error) -> String {
+        if let failure = error as? AwakeFailure {
+            return failure.message
         }
+        return error.localizedDescription
     }
 }
 
-enum MenuChoice: String, CaseIterable, Identifiable {
-    case indefinite = "Until I turn it off"
-    case duration = "For a duration"
-    case until = "Until a time"
+private final class MenuToken: NSObject {
+    enum Action {
+        case end
+        case display
+        case settings
+        case about
+        case quit
+        case whileFile
+        case start(SessionRequest)
+        case ignore
+    }
 
-    var id: String { rawValue }
-}
+    let action: Action
 
-struct MenuBarView: View {
-    @ObservedObject var store: MenuStore
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let idle = store.presentation.idleLine {
-                Text(idle)
-                    .font(.headline)
-            }
-            ForEach(store.presentation.rows, id: \.id) { row in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title).font(.headline)
-                    Text(row.reason)
-                    Text(row.end).foregroundStyle(.secondary)
-                    Button("Release") { store.releaseOne(row.id) }
-                }
-            }
-            if let display = store.presentation.displayLine {
-                Text(display).foregroundStyle(.secondary)
-            }
-            if let footer = store.presentation.footer {
-                Text(footer).foregroundStyle(.secondary)
-            }
-            if let message = store.message {
-                Text(message).foregroundStyle(.red)
-            }
-            Divider()
-            TextField("Reason", text: $store.reason)
-            Picker("End", selection: $store.choice) {
-                ForEach(MenuChoice.allCases) { choice in
-                    Text(choice.rawValue).tag(choice)
-                }
-            }
-            .pickerStyle(.radioGroup)
-            .labelsHidden()
-            if store.choice == .duration {
-                TextField("Duration", text: $store.duration)
-            }
-            if store.choice == .until {
-                TextField("Time", text: $store.until)
-            }
-            Toggle("Display", isOn: $store.display)
-            Button("Start") { store.startHold() }
-            Divider()
-            Button(MenuCopy.turnAllOff) { store.turnAllOff() }
-                .disabled(store.presentation.rows.isEmpty)
-        }
-        .padding(12)
-        .frame(width: 280)
+    init(_ action: Action) {
+        self.action = action
     }
 }
 
-func menuOwner() -> String {
-    let name = NSUserName()
-    if (try? validateOwner(name)) != nil {
-        return name
+private func fetchOtherHoldTitles(socketPath: String) -> [String] {
+    do {
+        let data = try awakeTransact(try encodeRequest(.status), socketPath: socketPath)
+        let status = try decodeStatus(data)
+        return presentMenu(status, now: Date(), timeZone: .current).rows.map(\.title)
+    } catch {
+        return []
     }
-    return "menu"
 }
 #else
 import Foundation
