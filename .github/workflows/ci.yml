@@ -7,9 +7,14 @@ on:
   push:
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   swift:
     runs-on: [self-hosted, macOS]
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Reject case-only name collisions
