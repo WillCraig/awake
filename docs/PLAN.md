@@ -349,7 +349,7 @@ Reasons:
 The daemon is `com.willcraig.awake.daemon`, a user-domain LaunchAgent:
 
 - `RunAtLoad` true, `KeepAlive` true, `ThrottleInterval` 10
-- `ProgramArguments` point at `Awake.app/Contents/MacOS/awake-daemon`
+- `BundleProgram` is `Contents/MacOS/awake-daemon`, relative to the app bundle and resolved by `SMAppService`
 - Registered with `SMAppService.agent(plistName:)`, plist embedded at `Awake.app/Contents/Library/LaunchAgents/`
 - Limit load to the console user. It is not a LaunchDaemon and it is not root.
 

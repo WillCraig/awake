@@ -33,7 +33,10 @@ public struct UnavailableLaunchAgentController: LaunchAgentController {
 public enum LaunchAgentContract {
     public static let fileName = "com.willcraig.awake.daemon.plist"
     public static let label = "com.willcraig.awake.daemon"
-    public static let program = "Awake.app/Contents/MacOS/awake-daemon"
+    /// Path passed as `BundleProgram`, relative to the `.app` bundle.
+    /// `SMAppService` resolves it. A relative `ProgramArguments` path makes
+    /// launchd fail with `EX_CONFIG` (78) and the daemon never starts.
+    public static let program = "Contents/MacOS/awake-daemon"
 }
 
 /// Kickstart only after the user has approved the agent. `requires_approval` is not a reason to start it.

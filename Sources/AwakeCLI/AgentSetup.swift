@@ -156,7 +156,7 @@ private func mcpEntry(_ command: String) -> [String: Any] {
 private func renderMCPServersJSON(current: String, command: String, uninstall: Bool) throws -> String {
     var root = try jsonObject(current)
     if uninstall {
-        deleteNested(&root, path: ["mcpServers", "awake"])
+        guard deleteNested(&root, path: ["mcpServers", "awake"]) else { return current }
     } else {
         setNested(&root, path: ["mcpServers", "awake"], value: mcpEntry(command))
     }
@@ -166,7 +166,7 @@ private func renderMCPServersJSON(current: String, command: String, uninstall: B
 private func renderOpenClaw(current: String, command: String, uninstall: Bool) throws -> String {
     var root = try jsonObject(current)
     if uninstall {
-        deleteNested(&root, path: ["mcp", "servers", "awake"])
+        guard deleteNested(&root, path: ["mcp", "servers", "awake"]) else { return current }
     } else {
         setNested(&root, path: ["mcp", "servers", "awake"], value: mcpEntry(command))
     }
@@ -206,19 +206,19 @@ private func setNested(_ object: inout [String: Any], path: [String], value: Any
     object[key] = child
 }
 
-private func deleteNested(_ object: inout [String: Any], path: [String]) {
-    guard let key = path.first else { return }
+private func deleteNested(_ object: inout [String: Any], path: [String]) -> Bool {
+    guard let key = path.first else { return false }
     if path.count == 1 {
-        object.removeValue(forKey: key)
-        return
+        return object.removeValue(forKey: key) != nil
     }
-    guard var child = object[key] as? [String: Any] else { return }
-    deleteNested(&child, path: Array(path.dropFirst()))
+    guard var child = object[key] as? [String: Any] else { return false }
+    guard deleteNested(&child, path: Array(path.dropFirst())) else { return false }
     if child.isEmpty {
         object.removeValue(forKey: key)
     } else {
         object[key] = child
     }
+    return true
 }
 
 func resolvedSetupHome(explicit: String?) throws -> URL {
@@ -270,7 +270,9 @@ func renderCodex(current: String, command: String, uninstall: Bool) -> String {
         } else {
             lines.replaceSubrange(start..<end, with: body)
         }
-    } else if !uninstall {
+    } else if uninstall {
+        return current
+    } else {
         if let last = lines.last, !last.isEmpty {
             lines.append("")
         }
@@ -295,9 +297,14 @@ func renderHermes(current: String, command: String, uninstall: Bool) -> String {
     if let start = lines.firstIndex(where: { isYAMLRootKey($0) && $0.hasPrefix("mcp_servers:") }) {
         let end = lines[(start + 1)...].firstIndex(where: isYAMLRootKey) ?? lines.endIndex
         var block = Array(lines[(start + 1)..<end])
+        if uninstall && yamlChildIndex(block, name: "awake") == nil {
+            return current
+        }
         block = replaceYAMLChild(block, name: "awake", with: uninstall ? [] : awake)
         lines.replaceSubrange((start + 1)..<end, with: block)
-    } else if !uninstall {
+    } else if uninstall {
+        return current
+    } else {
         if let last = lines.last, !last.isEmpty {
             lines.append("")
         }
@@ -316,12 +323,16 @@ private func isYAMLRootKey(_ line: String) -> Bool {
     return line.contains(":")
 }
 
-private func replaceYAMLChild(_ block: [String], name: String, with replacement: [String]) -> [String] {
+private func yamlChildIndex(_ block: [String], name: String) -> Int? {
     let needle = "\(name):"
-    guard let start = block.firstIndex(where: { line in
+    return block.firstIndex { line in
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         return trimmed == needle || trimmed.hasPrefix(needle)
-    }) else {
+    }
+}
+
+private func replaceYAMLChild(_ block: [String], name: String, with replacement: [String]) -> [String] {
+    guard let start = yamlChildIndex(block, name: name) else {
         return block + replacement
     }
     let indent = block[start].prefix { $0 == " " }.count
