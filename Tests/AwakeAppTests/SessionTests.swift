@@ -336,6 +336,38 @@ private func displayRecord(_ backend: InMemoryPowerAssertionBackend) -> InMemory
     #expect(command(menu, id: "display")?.checked == false)
 }
 
+// Issue #22: a dead daemon used to be indistinguishable from "no other
+// holds", because the poll swallowed its error and reported an empty list.
+@Test func deadDaemonIsNamedInTheMenu() {
+    let down = SessionMenuModel(
+        session: nil,
+        now: date(14, 0),
+        timeZone: zone,
+        keepDisplayAwake: false,
+        runningApps: [],
+        otherHoldTitles: [],
+        daemonRunning: false
+    )
+    #expect(topTitles(sessionMenu(down)).contains("awake serve is not running"))
+
+    let up = SessionMenuModel(
+        session: nil,
+        now: date(14, 0),
+        timeZone: zone,
+        keepDisplayAwake: false,
+        runningApps: [],
+        otherHoldTitles: []
+    )
+    #expect(up.daemonRunning)
+    #expect(!topTitles(sessionMenu(up)).contains("awake serve is not running"))
+}
+
+@Test func onlyAnUnavailableDaemonCountsAsDown() {
+    #expect(daemonRunning(afterPollError: nil))
+    #expect(!daemonRunning(afterPollError: AwakeFailure.daemonUnavailable("awake serve is not running")))
+    #expect(daemonRunning(afterPollError: AwakeFailure.usage("malformed request")))
+}
+
 @Test func testSourcesNeverTouchSleepTools() throws {
     let tests = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()

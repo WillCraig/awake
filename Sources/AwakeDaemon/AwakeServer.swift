@@ -1,4 +1,5 @@
 import AwakeCore
+import CPlatform
 import Dispatch
 import Foundation
 #if canImport(Darwin)
@@ -23,6 +24,7 @@ public final class AwakeServer: @unchecked Sendable {
     private let stopLock = NSLock()
     private var stop = false
     private let finished = DispatchSemaphore(value: 0)
+    private var signalSources: [DispatchSourceSignal] = []
     private var lastTick = Date.distantPast
     #if os(macOS)
     private let macWatch = MacActivityWatch()
@@ -62,18 +64,51 @@ public final class AwakeServer: @unchecked Sendable {
 
     public func run() throws {
         try listen()
-        #if os(macOS)
+        installTerminationSignalHandlers()
         let thread = Thread { [self] in
             self.pollUntilStopped()
+            self.markStopped()
             self.finished.signal()
         }
         thread.name = "awake.serve"
         thread.start()
+        #if os(macOS)
         macWatch.startObserving { [self] in self.wake() }
-        RunLoop.main.run()
+        if Thread.isMainThread {
+            // awake-daemon: own the main run loop (DispatchQueue.main for
+            // WorkspaceAppListing and the NSWorkspace observer). The port
+            // keeps an otherwise-empty run loop from returning at once.
+            let keepAlive = NSMachPort()
+            RunLoop.main.add(keepAlive, forMode: .default)
+            while !isStopped {
+                _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.25))
+            }
+            RunLoop.main.remove(keepAlive, forMode: .default)
+            _ = finished.wait(timeout: .now() + 5)
+        } else {
+            // awake serve runs here on a cooperative-pool thread (async
+            // entry point); the runtime services DispatchQueue.main on the
+            // real main thread. RunLoop.main.run() from this thread returns
+            // immediately, which used to exit serve right after binding.
+            finished.wait()
+        }
         #else
-        pollUntilStopped()
+        finished.wait()
         #endif
+    }
+
+    /// SIGINT/SIGTERM end the serve loop through requestStop() so the socket
+    /// file is unlinked instead of left stale. SIGHUP is left alone: nohup
+    /// starts serve with it ignored, and a plain foreground serve should
+    /// still die with its terminal.
+    private func installTerminationSignalHandlers() {
+        for signo in [SIGINT, SIGTERM] {
+            awake_ignore_signal(signo)
+            let source = DispatchSource.makeSignalSource(signal: signo, queue: .global())
+            source.setEventHandler { [self] in self.requestStop() }
+            source.resume()
+            signalSources.append(source)
+        }
     }
 
     public func startForTests() throws {
@@ -202,10 +237,16 @@ public final class AwakeServer: @unchecked Sendable {
     }
 
     private func requestStop() {
+        markStopped()
+        wake()
+    }
+
+    /// Sets the stop flag without a wake write, for the poll thread reporting
+    /// its own exit back to a main thread waiting in run().
+    private func markStopped() {
         stopLock.lock()
         stop = true
         stopLock.unlock()
-        wake()
     }
 
     private var isStopped: Bool {

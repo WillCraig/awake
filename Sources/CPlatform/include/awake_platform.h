@@ -38,4 +38,7 @@ int awake_mode_bits(const char *path);
 
 void awake_ignore_sigpipe(void);
 
+/* SIG_IGN for one signal, so a dispatch signal source can observe it. */
+void awake_ignore_signal(int32_t signo);
+
 #endif
