@@ -96,6 +96,84 @@ import Glibc
     }
 }
 
+// Issue #22: `awake serve` (and `awake-daemon`) exited with status 0 within
+// a second of binding the socket when launched with no terminal. Spawning via
+// Process with stdin at /dev/null is the same non-interactive shape as
+// `nohup awake serve &` or a LaunchAgent: there is no TTY and nobody holds a
+// pipe open. The daemon must still be serving a second later, must take and
+// report a hold, and must leave no stale socket behind on SIGTERM.
+@Test func detachedServeStaysRunningAndStopsCleanly() throws {
+    let client = try builtProduct(named: "awake", sourceFile: #filePath)
+    for (name, arguments) in [("awake", ["serve"]), ("awake-daemon", [String]())] {
+        let binary = try builtProduct(named: name, sourceFile: #filePath)
+        let locations = makeIsolatedLocations()
+        let environment = childEnvironment(locations: locations)
+
+        let server = Process()
+        server.executableURL = binary
+        server.arguments = arguments
+        server.environment = environment
+        server.standardInput = FileHandle(forReadingAtPath: "/dev/null")
+        let serverError = Pipe()
+        server.standardOutput = Pipe()
+        server.standardError = serverError
+        Thread.detachNewThread {
+            _ = serverError.fileHandleForReading.readDataToEndOfFile()
+        }
+        try server.run()
+        do {
+            #expect(waitUntil(timeout: 5) {
+                FileManager.default.fileExists(atPath: locations.socketPath)
+            }, "\(name) never bound its socket")
+            // Past the old instant-exit window.
+            Thread.sleep(forTimeInterval: 1.2)
+            #expect(server.isRunning, "\(name) exited right after binding its socket")
+
+            let on = try runOnce(client, ["on", "--reason", "detached-serve-test", "--for", "10m"], environment: environment)
+            #expect(on.status == 0, "\(name): awake on failed: \(on.output)")
+            #expect(on.output.contains("id "), "\(name): unexpected awake on output: \(on.output)")
+
+            let status = try runOnce(client, ["status"], environment: environment)
+            #expect(status.status == 0, "\(name): awake status failed: \(status.output)")
+            #expect(status.output.contains("detached-serve-test"), "\(name): hold missing from status: \(status.output)")
+
+            _ = try runOnce(client, ["off", "--all"], environment: environment)
+
+            kill(server.processIdentifier, SIGTERM)
+            #expect(waitUntil(timeout: 5) { !server.isRunning }, "\(name) ignored SIGTERM")
+            if !server.isRunning {
+                server.waitUntilExit()
+                #expect(server.terminationStatus == 0, "\(name) did not exit cleanly on SIGTERM")
+            }
+            #expect(!FileManager.default.fileExists(atPath: locations.socketPath), "\(name) left a stale socket behind")
+        }
+        if server.isRunning {
+            kill(server.processIdentifier, SIGKILL)
+            server.waitUntilExit()
+        }
+        try? FileManager.default.removeItem(at: locations.directory)
+    }
+}
+
+private func runOnce(
+    _ binary: URL,
+    _ arguments: [String],
+    environment: [String: String]
+) throws -> (status: Int32, output: String) {
+    let process = Process()
+    process.executableURL = binary
+    process.arguments = arguments
+    process.environment = environment
+    process.standardInput = FileHandle(forReadingAtPath: "/dev/null")
+    let combined = Pipe()
+    process.standardOutput = combined
+    process.standardError = combined
+    try process.run()
+    process.waitUntilExit()
+    let data = combined.fileHandleForReading.readDataToEndOfFile()
+    return (process.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+}
+
 private final class CLIChild {
     let process: Process
     private let input: FileHandle

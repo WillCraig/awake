@@ -195,3 +195,7 @@ int awake_mode_bits(const char *path) {
 void awake_ignore_sigpipe(void) {
     signal(SIGPIPE, SIG_IGN);
 }
+
+void awake_ignore_signal(int32_t signo) {
+    signal((int)signo, SIG_IGN);
+}
