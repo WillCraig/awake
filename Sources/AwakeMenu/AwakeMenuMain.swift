@@ -68,6 +68,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var timer: Timer?
     private var otherHolds: [String] = []
+    private var daemonRunning = true
     private var lastError: String?
     private var menuOpen = false
     private var pulses = 0
@@ -197,9 +198,14 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applyIcon()
     }
 
-    private func applyHoldTitles(_ titles: [String]) {
+    private func applyHoldTitles(_ titles: [String], daemonRunning: Bool) {
+        let changed = titles != otherHolds || daemonRunning != self.daemonRunning
         otherHolds = titles
+        self.daemonRunning = daemonRunning
         applyIcon()
+        if changed, menuOpen, let menu = statusItem?.menu {
+            rebuild(menu)
+        }
     }
 
     private func begin(_ request: SessionRequest) {
@@ -301,7 +307,8 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             timeZone: .current,
             keepDisplayAwake: controller.keepDisplayAwake,
             runningApps: currentApps(),
-            otherHoldTitles: otherHolds
+            otherHoldTitles: otherHolds,
+            daemonRunning: daemonRunning
         )
         for entry in sessionMenu(model) {
             menu.addItem(makeItem(entry))
@@ -384,6 +391,8 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.image = image
         if let session = controller.session {
             statusItem.button?.toolTip = sessionStatusTitle(session, now: Date(), timeZone: .current)
+        } else if !daemonRunning {
+            statusItem.button?.toolTip = MenuCopy.daemonDown
         } else if otherHolds.isEmpty {
             statusItem.button?.toolTip = "Awake"
         } else {
@@ -408,9 +417,9 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func pollOtherHolds() {
         let path = socketPath
         DispatchQueue.global(qos: .utility).async {
-            let titles = fetchOtherHoldTitles(socketPath: path)
+            let polled = fetchOtherHolds(socketPath: path)
             Task { @MainActor in
-                AwakeMenuDelegate.shared.applyHoldTitles(titles)
+                AwakeMenuDelegate.shared.applyHoldTitles(polled.titles, daemonRunning: polled.daemonRunning)
             }
         }
     }
@@ -453,13 +462,13 @@ private final class MenuToken: NSObject {
     }
 }
 
-private func fetchOtherHoldTitles(socketPath: String) -> [String] {
+private func fetchOtherHolds(socketPath: String) -> (titles: [String], daemonRunning: Bool) {
     do {
         let data = try awakeTransact(try encodeRequest(.status), socketPath: socketPath)
         let status = try decodeStatus(data)
-        return presentMenu(status, now: Date(), timeZone: .current).rows.map(\.title)
+        return (presentMenu(status, now: Date(), timeZone: .current).rows.map(\.title), true)
     } catch {
-        return []
+        return ([], daemonRunning(afterPollError: error))
     }
 }
 #else

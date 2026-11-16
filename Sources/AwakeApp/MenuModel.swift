@@ -49,6 +49,15 @@ public enum MenuStart: Equatable, Sendable {
 /// Quitting the menu bar app is not a release. The daemon keeps the assertions.
 public let menuReleasesHoldsOnQuit = false
 
+/// Whether a status poll proves the daemon answered. Only a connect-level
+/// `daemon_unavailable` means "not running"; any other answer, even an
+/// error, came from a live daemon.
+public func daemonRunning(afterPollError error: Error?) -> Bool {
+    guard let error else { return true }
+    guard let failure = error as? AwakeFailure else { return true }
+    return failure.code != "daemon_unavailable"
+}
+
 public func presentMenu(_ status: StatusDocument, now: Date, timeZone: TimeZone) -> MenuPresentation {
     let rows = status.holds.map { hold in
         MenuRow(

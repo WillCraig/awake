@@ -51,6 +51,10 @@ public struct SessionMenuModel: Equatable, Sendable {
     public var keepDisplayAwake: Bool
     public var runningApps: [ListedApp]
     public var otherHoldTitles: [String]
+    /// False when the last status poll found no daemon on the socket. The
+    /// menu's own session does not need the daemon, but CLI holds do, and a
+    /// dead daemon otherwise looks exactly like "no other holds".
+    public var daemonRunning: Bool
 
     public init(
         session: MenuSession?,
@@ -58,7 +62,8 @@ public struct SessionMenuModel: Equatable, Sendable {
         timeZone: TimeZone,
         keepDisplayAwake: Bool,
         runningApps: [ListedApp],
-        otherHoldTitles: [String]
+        otherHoldTitles: [String],
+        daemonRunning: Bool = true
     ) {
         self.session = session
         self.now = now
@@ -66,6 +71,7 @@ public struct SessionMenuModel: Equatable, Sendable {
         self.keepDisplayAwake = keepDisplayAwake
         self.runningApps = runningApps
         self.otherHoldTitles = otherHoldTitles
+        self.daemonRunning = daemonRunning
     }
 }
 
@@ -118,6 +124,10 @@ public func sessionMenu(_ model: SessionMenuModel) -> [SessionMenuEntry] {
         for (index, title) in model.otherHoldTitles.enumerated() {
             entries.append(.command(SessionMenuCommand(id: "hold.\(index)", title: title, enabled: false)))
         }
+    }
+    if !model.daemonRunning {
+        entries.append(.separator)
+        entries.append(.header(MenuCopy.daemonDown))
     }
     return entries
 }
