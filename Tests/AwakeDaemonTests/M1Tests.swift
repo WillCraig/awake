@@ -206,6 +206,21 @@ import Glibc
     #expect(!shouldKickstartDaemon(.notFound))
 }
 
+@Test func bundledDaemonPlistUsesBundleProgram() throws {
+    let url = repoFile("App/Awake/Library/LaunchAgents/\(LaunchAgentContract.fileName)")
+    let data = try Data(contentsOf: url)
+    let decoded = try PropertyListSerialization.propertyList(from: data, options: [], format: nil)
+    let root = try #require(decoded as? [String: Any])
+    #expect(root["BundleProgram"] as? String == "Contents/MacOS/awake-daemon")
+    #expect(root["BundleProgram"] as? String == LaunchAgentContract.program)
+    if root["ProgramArguments"] != nil {
+        let arguments = try #require(root["ProgramArguments"] as? [String])
+        for argument in arguments where argument.contains("/") {
+            #expect(argument.hasPrefix("/"))
+        }
+    }
+}
+
 @Test func testsDoNotRegisterALaunchAgent() throws {
     let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     let files = try FileManager.default.subpathsOfDirectory(atPath: tests.path).filter { $0.hasSuffix(".swift") }

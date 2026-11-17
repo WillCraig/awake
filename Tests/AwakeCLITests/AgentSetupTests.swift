@@ -193,6 +193,64 @@ import Testing
     #expect(toml.contains("command = \"/Applications/Awake.app/Contents/MacOS/awake\""))
 }
 
+@Test func uninstallLeavesConfigsWithoutAwakeUntouched() throws {
+    let home = temporaryHome()
+    defer { remove(home) }
+    let fixtures = [
+        (
+            "Library/Application Support/Claude/claude_desktop_config.json",
+            "{\n  \"preferences\": {\"theme\": \"dark\"},\n  \"mcpServers\": {\n    \"other\": {\"command\": \"echo\", \"args\": [\"hi\"]}\n  }\n}\n"
+        ),
+        (
+            ".claude.json",
+            "{\"numStartups\":12,\"mcpServers\":{\"docs\":{\"command\":\"uvx\",\"args\":[\"mcp\"]}}}\n"
+        ),
+        (
+            ".cursor/mcp.json",
+            "{\n    \"mcpServers\": {\n        \"zebra\": { \"command\": \"z\" },\n        \"alpha\": { \"command\": \"echo\", \"args\": [\"stay awake\"] }\n    }\n}"
+        ),
+        (
+            ".codex/config.toml",
+            "model = \"gpt\"\n\n[mcp_servers.docs]\ncommand = \"uvx\""
+        ),
+        (
+            ".hermes/config.yaml",
+            "# keep me\nmodel: local\nmcp_servers:\n  docs:\n    command: \"uvx\""
+        ),
+        (
+            ".openclaw/openclaw.json",
+            "{\n    // not the awake server\n    mcp: { servers: { docs: { command: \"uvx\", args: [\"mcp-server-fetch\"], }, }, },\n}\n"
+        ),
+    ]
+    var originals: [String: Data] = [:]
+    for (relative, contents) in fixtures {
+        let url = resolveTest(home, relative)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let data = Data(contents.utf8)
+        try data.write(to: url)
+        originals[relative] = data
+    }
+
+    let report = try runAgentSetup(
+        home: home,
+        clientNames: ["claude-desktop", "claude-code", "cursor", "codex", "hermes", "openclaw"],
+        dryRun: false,
+        uninstall: true,
+        command: "/Applications/Awake.app/Contents/MacOS/awake",
+        skill: "skill\n",
+        probeApplications: false
+    )
+    #expect(!report.contains("wrote "))
+    #expect(!report.contains("would write"))
+
+    for (relative, original) in originals {
+        let url = resolveTest(home, relative)
+        let after = try Data(contentsOf: url)
+        #expect(after == original)
+        #expect(!FileManager.default.fileExists(atPath: url.appendingPathExtension("bak").path))
+    }
+}
+
 @Test func detectsOnlyClientsPresentUnderHome() throws {
     let home = temporaryHome()
     defer { remove(home) }

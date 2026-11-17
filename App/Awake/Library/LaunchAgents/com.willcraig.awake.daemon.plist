@@ -12,9 +12,7 @@
 	<integer>10</integer>
 	<key>LimitLoadToSessionType</key>
 	<string>Aqua</string>
-	<key>ProgramArguments</key>
-	<array>
-		<string>Awake.app/Contents/MacOS/awake-daemon</string>
-	</array>
+	<key>BundleProgram</key>
+	<string>Contents/MacOS/awake-daemon</string>
 </dict>
 </plist>
