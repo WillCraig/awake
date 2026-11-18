@@ -233,7 +233,9 @@ needDisplay = any such hold with display == true
 - Still non-empty and the owner list changed → `IOPMAssertionSetProperty` on `kIOPMAssertionDetailsKey`.
 - Earliest timeout changed → set `TimeoutSeconds`, and if `pmset` shows the live timeout did not move, release and recreate. M0 tests which one powerd actually does.
 
-A failed `IOPMAssertionCreate*` leaves the affected holds `degraded`, returns exit code 5 / error `assertion_failed`, and does not claim the Mac is being held.
+A failed `IOPMAssertionCreate*` drops the request that needed it, returns exit code 5 / error `assertion_failed` with the IOKit return code, and does not claim the Mac is being held.
+
+powerd releases a timed assertion itself when its timeout fires, then answers `kIOReturnBadArgument` to every call on that ID. Before touching a remembered assertion, and on every tick, the daemon checks it is still listed (`IOPMAssertionCopyProperties`) and forgets it if not, recreating it while holds still need it. `status` reports what powerd lists, not what the daemon remembers.
 
 The menu bar:
 

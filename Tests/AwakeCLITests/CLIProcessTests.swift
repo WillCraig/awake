@@ -155,6 +155,57 @@ import Glibc
     }
 }
 
+/// Issue #26: powerd releases a timed assertion itself at its timeout, and the
+/// daemon then kept the dead ID and failed every later `awake on`.
+@Test func daemonTakesANewHoldAfterPowerdTimesOutTheLastOne() throws {
+    let client = try builtProduct(named: "awake", sourceFile: #filePath)
+    let binary = try builtProduct(named: "awake-daemon", sourceFile: #filePath)
+    let locations = makeIsolatedLocations()
+    let environment = childEnvironment(locations: locations)
+    defer { try? FileManager.default.removeItem(at: locations.directory) }
+
+    let server = Process()
+    server.executableURL = binary
+    server.environment = environment
+    server.standardInput = FileHandle(forReadingAtPath: "/dev/null")
+    let serverError = Pipe()
+    server.standardOutput = Pipe()
+    server.standardError = serverError
+    Thread.detachNewThread {
+        _ = serverError.fileHandleForReading.readDataToEndOfFile()
+    }
+    try server.run()
+    defer {
+        if server.isRunning {
+            kill(server.processIdentifier, SIGTERM)
+            if !waitUntil(timeout: 5, { !server.isRunning }) {
+                kill(server.processIdentifier, SIGKILL)
+            }
+            server.waitUntilExit()
+        }
+    }
+    #expect(waitUntil(timeout: 5) { FileManager.default.fileExists(atPath: locations.socketPath) })
+
+    let short = try runOnce(client, ["on", "--reason", "times-out", "--for", "2s"], environment: environment)
+    #expect(short.status == 0, "first awake on failed: \(short.output)")
+    #expect(waitUntil(timeout: 10, interval: 0.5) {
+        guard let status = try? runOnce(client, ["status", "--json"], environment: environment) else { return false }
+        return !status.output.contains("times-out")
+    }, "the 2s hold never expired")
+
+    let next = try runOnce(client, ["on", "--reason", "after-timeout", "--for", "1m", "--json"], environment: environment)
+    #expect(next.status == 0, "awake on after a timed-out hold failed: \(next.output)")
+
+    let status = try runOnce(client, ["status", "--json"], environment: environment)
+    let object = try #require(JSONSerialization.jsonObject(with: Data(status.output.utf8)) as? [String: Any])
+    let effective = try #require(object["effective"] as? [String: Any])
+    #expect(effective["keepingSystemAwake"] as? Bool == true, "status: \(status.output)")
+    let holds = try #require(object["holds"] as? [[String: Any]])
+    #expect(holds.map { $0["state"] as? String } == ["active"], "status: \(status.output)")
+
+    _ = try runOnce(client, ["off", "--all"], environment: environment)
+}
+
 private func runOnce(
     _ binary: URL,
     _ arguments: [String],
