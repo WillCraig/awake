@@ -99,9 +99,14 @@ public final class InMemoryPowerAssertionBackend: PowerAssertionBackend, @unchec
         return reportedTimeouts[id]
     }
 
+    /// Throws for an unknown ID, as powerd does with `kIOReturnBadArgument`
+    /// once an assertion has timed out.
     public func release(id: UInt32) throws {
         lock.lock()
         defer { lock.unlock() }
+        guard records[id] != nil else {
+            throw AssertionBackendError("missing assertion")
+        }
         records[id] = nil
         reportedTimeouts[id] = nil
     }
@@ -177,7 +182,23 @@ struct AssertionSync {
         try apply(.preventUserIdleDisplaySleep, desired: desired.display, now: now)
     }
 
+    func isHeld(_ kind: AssertionKind) -> Bool {
+        guard let slot = live.slot(kind) else { return false }
+        return backend.isHeld(id: slot.id)
+    }
+
+    /// powerd releases a timed assertion on its own and then rejects that ID
+    /// in every call, so a remembered slot powerd no longer lists is gone.
+    var hasDroppedSlot: Bool {
+        [AssertionKind.preventUserIdleSystemSleep, .preventUserIdleDisplaySleep].contains { kind in
+            live.slot(kind) != nil && !isHeld(kind)
+        }
+    }
+
     private mutating func apply(_ kind: AssertionKind, desired: DesiredSlot?, now: Date) throws {
+        if live.slot(kind) != nil, !isHeld(kind) {
+            live.set(kind, nil)
+        }
         guard let desired else {
             if let slot = live.slot(kind) {
                 try backend.release(id: slot.id)
@@ -203,6 +224,7 @@ struct AssertionSync {
                 try backend.setTimeout(id: current.id, seconds: seconds)
                 if !timeoutMatches(backend.reportedTimeout(id: current.id), seconds) {
                     try backend.release(id: current.id)
+                    live.set(kind, nil)
                     let id = try backend.create(kind: kind, details: desired.details, timeout: seconds)
                     current = LiveSlot(id: id, details: desired.details, expiresAt: expires)
                 } else {
@@ -210,6 +232,7 @@ struct AssertionSync {
                 }
             } else {
                 try backend.release(id: current.id)
+                live.set(kind, nil)
                 let timeout = timeoutSeconds(until: desired.expiresAt, now: now)
                 let id = try backend.create(kind: kind, details: desired.details, timeout: timeout)
                 current = LiveSlot(id: id, details: desired.details, expiresAt: desired.expiresAt)

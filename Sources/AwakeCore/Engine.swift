@@ -144,6 +144,10 @@ public struct StatusDocument: Codable, Equatable, Sendable {
     }
 }
 
+private func describe(_ error: any Error) -> String {
+    (error as? AssertionBackendError)?.message ?? String(describing: error)
+}
+
 public final class HoldEngine: @unchecked Sendable {
     private let lock = NSLock()
     private let backend: any PowerAssertionBackend
@@ -318,12 +322,12 @@ public final class HoldEngine: @unchecked Sendable {
         do {
             try syncAssertions(now: now.wall)
         } catch {
-            if let index = holds.firstIndex(where: { $0.id == hold.id }) {
-                holds[index].state = .degraded
-            }
+            holds.removeAll { $0.id == hold.id }
+            trackers[hold.id] = nil
+            monotonicDeadline[hold.id] = nil
             try? syncAssertions(now: now.wall)
             try? persist(now)
-            throw AwakeFailure.assertionFailed("could not create the power assertion")
+            throw AwakeFailure.assertionFailed("could not create the power assertion (\(describe(error)))")
         }
         if command.display {
             do {
@@ -372,6 +376,9 @@ public final class HoldEngine: @unchecked Sendable {
         var index = 0
         while index < holds.count {
             if !holds[index].keepsAssertion {
+                if holds[index].state == .degraded, let event = expireIfDue(index: index, now: now) {
+                    events.append(event)
+                }
                 index += 1
                 continue
             }
@@ -389,11 +396,13 @@ public final class HoldEngine: @unchecked Sendable {
         if holds != before {
             try syncAssertions(now: now.wall)
             try persist(now)
+        } else if syncState.hasDroppedSlot {
+            try syncAssertions(now: now.wall)
         }
         return events
     }
 
-    private func advance(index: Int, now: AwakeTime) throws -> TickEvent? {
+    private func expireIfDue(index: Int, now: AwakeTime) -> TickEvent? {
         var hold = holds[index]
         if let deadline = monotonicDeadline[hold.id], now.monotonic >= deadline {
             return finish(&hold, index: index, state: .expired, detail: "hard expiry")
@@ -404,6 +413,14 @@ public final class HoldEngine: @unchecked Sendable {
         if hold.lease.required, let leaseEnd = hold.lease.expiresAt, leaseEnd <= now.wall {
             return finish(&hold, index: index, state: .expired, detail: "heartbeat missed")
         }
+        return nil
+    }
+
+    private func advance(index: Int, now: AwakeTime) throws -> TickEvent? {
+        if let event = expireIfDue(index: index, now: now) {
+            return event
+        }
+        var hold = holds[index]
         if hold.liveness.contains(.pid) || hold.mode.isWhilePid {
             for watched in watchedPids(of: hold) where !pidStillMatches(watched, snapshot: processes.process(pid: watched.pid)) {
                 return finish(&hold, index: index, state: .released, detail: "pid \(watched.pid) ended")
@@ -616,20 +633,19 @@ public final class HoldEngine: @unchecked Sendable {
 
     private func statusLocked(now: AwakeTime) -> StatusDocument {
         let keeping = holds.filter(\.keepsAssertion)
-        let face: (LiveSlot?) -> AssertionFace = { slot in
-            AssertionFace(active: slot != nil, id: slot?.id)
-        }
+        let systemHeld = syncState.isHeld(.preventUserIdleSystemSleep)
+        let displayHeld = syncState.isHeld(.preventUserIdleDisplaySleep)
         return StatusDocument(
             ok: true,
             version: Policy.version,
             daemon: identity,
             assertions: AssertionReport(
-                preventUserIdleSystemSleep: face(syncState.live.system),
-                preventUserIdleDisplaySleep: face(syncState.live.display)
+                preventUserIdleSystemSleep: AssertionFace(active: systemHeld, id: systemHeld ? syncState.live.system?.id : nil),
+                preventUserIdleDisplaySleep: AssertionFace(active: displayHeld, id: displayHeld ? syncState.live.display?.id : nil)
             ),
             effective: EffectiveStatus(
-                keepingSystemAwake: syncState.live.system != nil && !keeping.isEmpty,
-                keepingDisplayAwake: syncState.live.display != nil,
+                keepingSystemAwake: systemHeld && !keeping.isEmpty,
+                keepingDisplayAwake: displayHeld,
                 holdCount: holds.count,
                 earliestHardExpiry: keeping.compactMap(\.hardExpiresAt).min()
             ),

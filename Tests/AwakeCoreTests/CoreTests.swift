@@ -394,7 +394,81 @@ private func clock(at wall: Date, monotonic: TimeInterval = 1_000) -> ManualCloc
     }
     #expect(failed?.code == "assertion_failed")
     #expect(engine.status().effective.keepingSystemAwake == false)
-    #expect(engine.status().holds.contains { $0.owner == "cli" && $0.state == .degraded })
+    #expect(engine.status().holds.isEmpty)
+}
+
+@Test func assertionTimedOutByPowerdDoesNotWedgeTheEngine() throws {
+    let backend = InMemoryPowerAssertionBackend()
+    let manual = clock(at: date(2026, 11, 17, 9, 6, 20))
+    let engine = try makeEngine(backend: backend, clock: manual)
+    let peer = PeerCredential(uid: 1, pid: 4, processPath: "/bin/awake", processStart: "1.000000")
+    _ = try engine.create(CreateCommand(owner: "cli", reason: "short", mode: .duration(seconds: 180)), peer: peer)
+    let stale = try #require(engine.status().assertions.preventUserIdleSystemSleep.id)
+
+    // powerd's own timeout releases the assertion at the hard expiry,
+    // before the daemon's next tick sees the hold expire.
+    manual.advance(180)
+    backend.drop(id: stale)
+    #expect(engine.status().assertions.preventUserIdleSystemSleep.active == false)
+    _ = try engine.tick()
+    #expect(engine.status().holds.isEmpty)
+    #expect(engine.status().assertions.preventUserIdleSystemSleep.active == false)
+
+    manual.advance(26 * 3600)
+    let outcome = try engine.create(
+        CreateCommand(owner: "will", reason: "away", mode: .until(date: manual.time.wall.addingTimeInterval(6 * 3600), rolledToNextDay: false)),
+        peer: peer
+    )
+    #expect(outcome.hold.state == .active)
+    let status = engine.status()
+    #expect(status.assertions.preventUserIdleSystemSleep.active == true)
+    #expect(status.assertions.preventUserIdleSystemSleep.id != stale)
+    #expect(status.effective.keepingSystemAwake == true)
+    #expect(backend.snapshot().count == 1)
+}
+
+@Test func assertionDroppedUnderAnActiveHoldIsRecreatedOnTick() throws {
+    let backend = InMemoryPowerAssertionBackend()
+    let manual = clockAtDefault()
+    let engine = try makeEngine(backend: backend, clock: manual)
+    let peer = PeerCredential(uid: 1, pid: 4, processPath: "/bin/awake", processStart: "1.000000")
+    _ = try engine.create(CreateCommand(owner: "cli", reason: "long", mode: .duration(seconds: 3600)), peer: peer)
+    let dropped = try #require(engine.status().assertions.preventUserIdleSystemSleep.id)
+    backend.drop(id: dropped)
+    #expect(engine.status().effective.keepingSystemAwake == false)
+
+    manual.advance(1)
+    _ = try engine.tick()
+    let status = engine.status()
+    #expect(status.effective.keepingSystemAwake == true)
+    #expect(status.assertions.preventUserIdleSystemSleep.id != dropped)
+    #expect(backend.snapshot().count == 1)
+    #expect(backend.snapshot().first?.timeout == 3599)
+}
+
+@Test func degradedHoldStillExpires() throws {
+    let files = ScriptedFiles()
+    files.result = FileProbe(readable: true, exists: true)
+    let manual = clockAtDefault()
+    let engine = try makeEngine(files: files, clock: manual)
+    let peer = PeerCredential(uid: 1, pid: 4, processPath: "/bin/awake", processStart: "1.000000")
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("awake-degraded-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let created = try engine.create(
+        CreateCommand(owner: "cli", reason: "download", mode: .whileFile(path: folder.path, settleSeconds: 30)),
+        peer: peer
+    )
+    let hard = try #require(created.hold.hardExpiresAt)
+    files.result = FileProbe(readable: false, exists: true)
+    manual.advance(1)
+    _ = try engine.tick()
+    #expect(engine.status().holds.first?.state == .degraded)
+
+    manual.advance(hard.timeIntervalSince(manual.time.wall))
+    let events = try engine.tick()
+    #expect(events.contains { $0.id == created.hold.id && $0.state == .expired })
+    #expect(engine.status().holds.isEmpty)
 }
 
 @Test func engineReleasesOnlyTheNamedOwner() throws {
@@ -565,13 +639,14 @@ private func clock(at wall: Date, monotonic: TimeInterval = 1_000) -> ManualCloc
 private func makeEngine(
     backend: InMemoryPowerAssertionBackend = InMemoryPowerAssertionBackend(),
     processes: FakeProcesses = FakeProcesses(),
+    files: ScriptedFiles = ScriptedFiles(),
     clock: ManualClock? = nil
 ) throws -> HoldEngine {
     let manual = clock ?? clockAtDefault()
     return try HoldEngine(
         backend: backend,
         processes: processes,
-        files: ScriptedFiles(),
+        files: files,
         apps: FakeApps(),
         store: nil,
         clock: manual,
