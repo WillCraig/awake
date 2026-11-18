@@ -37,7 +37,7 @@ public final class IOKitPowerAssertionBackend: PowerAssertionBackend, @unchecked
         var assertionID: IOPMAssertionID = 0
         let result = IOPMAssertionCreateWithProperties(properties, &assertionID)
         guard result == kIOReturnSuccess else {
-            throw AssertionBackendError("IOPMAssertionCreateWithProperties returned \(result)")
+            throw AssertionBackendError("IOPMAssertionCreateWithProperties returned \(hex(result))")
         }
         return assertionID
     }
@@ -76,7 +76,7 @@ public final class IOKitPowerAssertionBackend: PowerAssertionBackend, @unchecked
             &assertionID
         )
         guard result == kIOReturnSuccess else {
-            throw AssertionBackendError("IOPMAssertionDeclareUserActivity returned \(result)")
+            throw AssertionBackendError("IOPMAssertionDeclareUserActivity returned \(hex(result))")
         }
         userActivityID = assertionID
         hasUserActivityID = true
@@ -108,8 +108,12 @@ public final class IOKitPowerAssertionBackend: PowerAssertionBackend, @unchecked
 
     private func check(_ result: IOReturn, _ action: String) throws {
         guard result == kIOReturnSuccess else {
-            throw AssertionBackendError("\(action) returned \(result)")
+            throw AssertionBackendError("\(action) returned \(hex(result))")
         }
+    }
+
+    private func hex(_ result: IOReturn) -> String {
+        String(format: "0x%08x", UInt32(bitPattern: result))
     }
 }
 #else

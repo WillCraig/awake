@@ -7,6 +7,13 @@ import Darwin
 #elseif canImport(Glibc)
 import Glibc
 #endif
+#if canImport(os)
+import os
+
+/// launchd discards the LaunchAgent's stderr, so this is the only record of
+/// daemon failures on an installed Mac.
+private let daemonLogger = Logger(subsystem: "pro.willc.awake", category: "daemon")
+#endif
 
 public final class AwakeServer: @unchecked Sendable {
     public let locations: AwakeLocations
@@ -204,6 +211,9 @@ public final class AwakeServer: @unchecked Sendable {
             let data = try handle(request, peer: peer)
             try writeAll(client, data: data + Data([10]))
         } catch let failure as AwakeFailure {
+            if failure.code == "assertion_failed" {
+                log("request from pid \(peer.pid) failed: \(failure.message)")
+            }
             respond(client, failure: failure)
         } catch {
             respond(client, failure: .usage("malformed request"))
@@ -283,6 +293,9 @@ public final class AwakeServer: @unchecked Sendable {
     private func log(_ message: String) {
         let line = Data("awake: \(message)\n".utf8)
         FileHandle.standardError.write(line)
+        #if canImport(os)
+        daemonLogger.notice("\(message, privacy: .public)")
+        #endif
     }
 }
 
