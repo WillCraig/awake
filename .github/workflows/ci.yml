@@ -5,6 +5,8 @@ name: ci
 
 on:
   push:
+    branches:
+      - main
   pull_request:
 
 concurrency:
@@ -16,7 +18,7 @@ jobs:
     runs-on: [self-hosted, macOS]
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Reject case-only name collisions
         run: bash scripts/check-case-collisions.sh
       - name: Build
