@@ -20,14 +20,14 @@ jobs:
   release:
     runs-on: [self-hosted, macOS, ARM64]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Sign, notarize, and attach a draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: bash scripts/release.sh
       - name: Upload draft assets
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: awake-release
           path: .build/release-dist/Awake-*
@@ -36,9 +36,9 @@ jobs:
     needs: release
     runs-on: [self-hosted, macOS, ARM64]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Download draft assets
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           name: awake-release
           path: dist
