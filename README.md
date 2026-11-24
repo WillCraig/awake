@@ -2,9 +2,11 @@
 
 awake keeps a Mac from idle-sleeping for a named reason, then lets go. A person or an agent takes a hold. One `awake serve` process turns the live holds into IOKit power assertions. The menu bar shows the owner and the reason.
 
-Closing the lid can still sleep the Mac. v1 does not change `pmset` and does not set `SleepDisabled`.
+**Closing the lid.** v1 does not run `pmset` and does not set `SleepDisabled`, so a closed lid without external power and an external display still sleeps.
 
-The repository is private. Installing from the private Homebrew tap needs a GitHub token until both repositories are public.
+The menu leaves this as a disabled item titled "Closing the lid can still sleep this Mac" (`Sources/AwakeApp/SessionMenu.swift`). The IOKit backend's comment on the idle assertions is: "`PreventUserIdleSystemSleep` and `PreventUserIdleDisplaySleep` do not keep a closed laptop awake" (`Sources/AwakeAssertions/IOKitPowerAssertionBackend.swift`). A menu session also creates `PreventSystemSleep` when the display is allowed to sleep (`createAssertions` in `Sources/AwakeApp/MenuSession.swift`). Nothing under `Sources` invokes `pmset` or writes the `SleepDisabled` power setting. `NSAppSleepDisabled` in `Sources/AwakeMenu/Info.plist`, and `ProcessInfo.beginActivity` with `.idleSystemSleepDisabled`, only keep the menu process from App Nap and automatic termination. They are not that power setting.
+
+The repository is private today. Installing from the private Homebrew tap needs a GitHub token that can read `WillCraig/awake` and `WillCraig/homebrew-tap`. Whether the repositories stay private is pending the distribution decision in [#15](https://github.com/WillCraig/awake/issues/15). This README does not record that decision, and these are the current private install steps, not a public-release path.
 
 ## Install with Homebrew
 
@@ -163,4 +165,4 @@ State lives in `~/Library/Application Support/awake/` (`state.json` and `awake.s
 
 Exit codes: 0 success, 1 usage, 2 `awake serve` is not running, 3 hold not found, 4 policy refusal, 5 the power assertion could not be created.
 
-The design is [docs/PLAN.md](docs/PLAN.md).
+The historical v1 plan is [docs/PLAN.md](docs/PLAN.md). Current behavior is this README. Open production status is issues [#10](https://github.com/WillCraig/awake/issues/10) through [#16](https://github.com/WillCraig/awake/issues/16).

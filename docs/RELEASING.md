@@ -1,6 +1,6 @@
 # Releasing awake
 
-The repo stays private. `scripts/release.sh` and `.github/workflows/release.yml` build a Developer ID signed, notarized app and attach it to a **draft** GitHub Release. A draft is not published. Nothing in this flow makes the repository public.
+Whether the repo stays private is pending the distribution decision in [#15](https://github.com/WillCraig/awake/issues/15). This document does not record that decision. `scripts/release.sh` and `.github/workflows/release.yml` build a Developer ID signed, notarized app and attach it to a **draft** GitHub Release. A draft is not published. Nothing in this flow makes the repository public.
 
 The workflow runs on the self-hosted Mac (`runs-on: [self-hosted, macOS, ARM64]`). It does not use a GitHub-hosted runner.
 
