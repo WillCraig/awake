@@ -1,6 +1,17 @@
-# awake — plan
+# awake — historical v1 plan
 
-> Planning only. This document does not add an Xcode project, `Package.swift`, source, or CI. Implementation starts at M0 after Will reviews the open questions.
+> **Historical v1 plan.** This is not the current status. M0–M3 shipped in November 2026. The dates below are the merges onto `main`, from `git log`, not a guess. There is no release tag: `git tag -l` and `git for-each-ref refs/tags` print nothing.
+>
+> - M0, core and CLI: [#2](https://github.com/WillCraig/awake/pull/2) `ddb1fc0`, 2026-11-04 22:23:33 -0500
+> - M1, daemon: [#3](https://github.com/WillCraig/awake/pull/3) `de0a881`, 2026-11-04 22:23:50 -0500
+> - M2, menu bar: [#4](https://github.com/WillCraig/awake/pull/4) `cb3c11a`, 2026-11-04 22:24:02 -0500
+> - M3, MCP and skill: [#5](https://github.com/WillCraig/awake/pull/5) `3e09d4b`, 2026-11-04 22:24:14 -0500
+>
+> Current status is the [README](../README.md) and issues [#10](https://github.com/WillCraig/awake/issues/10) through [#16](https://github.com/WillCraig/awake/issues/16). The sections below are the plan as it was written. Where they disagree with the tree, the code and the README win.
+>
+> One install drift: this plan says the app's first launch calls `SMAppService.register()`. In the tree, only `awake install` does (`Sources/AwakeCLI/AwakeCLI.swift`).
+>
+> The original opening said implementation had not started: "Planning only. This document does not add an Xcode project, `Package.swift`, source, or CI. Implementation starts at M0 after Will reviews the open questions."
 
 **Goal:** An agent-first remake of [Amphetamine](https://github.com/x74353/Amphetamine): keep this Mac from idle-sleeping, show who asked and why, and always let go.
 
@@ -14,10 +25,10 @@
 
 ## Global constraints
 
-- CI runs only on Will's self-hosted Mac runner (`runs-on: self-hosted`). Never a GitHub-hosted macOS runner.
+- CI runs only on Will's self-hosted Mac runner. Never a GitHub-hosted macOS runner. On main, `.github/workflows/ci.yml` uses `runs-on: [self-hosted, macOS]` and `.github/workflows/release.yml` uses `runs-on: [self-hosted, macOS, ARM64]`. This plan does not change those lines.
 - Commits are authored by Will Craig, `24501963+WillCraig@users.noreply.github.com`.
 - Anything that can raise a macOS permission prompt waits until Will is at the Mac. CI and unattended agents do not register a login item, request notifications, or touch `~/Desktop`, `~/Documents`, or `~/Downloads`.
-- The repo stays private. Nothing is published, and repo visibility and settings stay as they are, unless Will says otherwise.
+- Whether the repo stays private is pending the distribution decision in [#15](https://github.com/WillCraig/awake/issues/15). This plan does not record that decision. It does not change visibility or publish anything.
 - JavaScript tooling, if it ever exists, runs on Bun.
 
 ## Contents
@@ -792,7 +803,7 @@ v1 does not schedule that helper, does not add the flag to the protocol, and doe
 
 ## 11. Testing
 
-CI, when it exists, uses `runs-on: self-hosted` only. This planning change adds no workflow file.
+CI uses Will's self-hosted Mac runner only. `.github/workflows/ci.yml` has `runs-on: [self-hosted, macOS]`. This plan does not change that line. An earlier draft of this section said CI did not exist yet.
 
 ### 11.1 Unit tests
 
@@ -910,7 +921,7 @@ Done when:
 - `awake`, `awake-mcp`, and `awake-daemon` are inside the bundle and run from there.
 - `codesign -d --entitlements` shows no app-sandbox entitlement.
 - A cask file may exist in the repo. It is not pushed to a public tap.
-- The repo is still private.
+- The repo is still private. That sentence is historical milestone text. Visibility is pending the distribution decision in [#15](https://github.com/WillCraig/awake/issues/15); this line does not decide it.
 - Install notes mention the login-item prompt.
 
 ---

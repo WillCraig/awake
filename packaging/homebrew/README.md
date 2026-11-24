@@ -4,7 +4,7 @@
 
 WillCraig/homebrew-tap is a private repository. This checkout cannot push to it. `scripts/bump-homebrew-tap.sh` updates `Casks/awake.rb` there when `HOMEBREW_TAP_TOKEN` is set, and skips with a message when it is not.
 
-Until the tap and awake are public, installing needs a token that can read both private repos:
+The tap and awake are private today. Installing needs a token that can read both private repos. Whether they stay private is pending the distribution decision in [#15](https://github.com/WillCraig/awake/issues/15). These are the current private install steps, not a public-release path:
 
 ```bash
 export HOMEBREW_GITHUB_API_TOKEN="a token that can read both private repos"
