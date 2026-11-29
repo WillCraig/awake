@@ -28,6 +28,10 @@ public protocol PowerAssertionBackend: Sendable {
     func declareUserActivity() throws
     /// Drops the one-shot display wake from `declareUserActivity`.
     /// A `UserIsActive` assertion otherwise keeps the panel up after every hold is gone.
+    ///
+    /// powerd releases that assertion when its timer fires, then answers
+    /// `kIOReturnBadArgument` (`0xe00002c2`) for the old ID. Ending an ID powerd
+    /// no longer lists forgets it and returns. It must not fail the caller.
     func endUserActivity() throws
 }
 
@@ -46,6 +50,21 @@ public final class InMemoryPowerAssertionBackend: PowerAssertionBackend, @unchec
     public var timeoutUpdatesStick = true
     public private(set) var userActivityCount = 0
     public private(set) var userActivityHeld = false
+
+    private struct UserActivity {
+        var id: UInt32
+        var listed: Bool
+    }
+
+    private var userActivity: UserActivity?
+
+    /// The ID from the last `declareUserActivity`, including one powerd has
+    /// already dropped. Nil when this backend does not remember one.
+    public var userActivityAssertionID: UInt32? {
+        lock.lock()
+        defer { lock.unlock() }
+        return userActivity?.id
+    }
 
     public init() {}
 
@@ -114,7 +133,8 @@ public final class InMemoryPowerAssertionBackend: PowerAssertionBackend, @unchec
     public func isHeld(id: UInt32) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return records[id] != nil
+        if records[id] != nil { return true }
+        return userActivity?.id == id && userActivity?.listed == true
     }
 
     /// Simulates powerd dropping an assertion behind the holder's back.
@@ -123,11 +143,19 @@ public final class InMemoryPowerAssertionBackend: PowerAssertionBackend, @unchec
         defer { lock.unlock() }
         records[id] = nil
         reportedTimeouts[id] = nil
+        if userActivity?.id == id {
+            userActivity?.listed = false
+        }
     }
 
     public func declareUserActivity() throws {
         lock.lock()
         defer { lock.unlock() }
+        if userActivity?.listed != true {
+            let id = nextID
+            nextID += 1
+            userActivity = UserActivity(id: id, listed: true)
+        }
         userActivityCount += 1
         userActivityHeld = true
     }
@@ -135,6 +163,11 @@ public final class InMemoryPowerAssertionBackend: PowerAssertionBackend, @unchec
     public func endUserActivity() throws {
         lock.lock()
         defer { lock.unlock() }
+        guard userActivityHeld else { return }
+        // Listed or already dropped: the caller asked to end it. powerd may
+        // have released the one-shot, and a second release is
+        // `kIOReturnBadArgument`. Forgetting the ID is success either way.
+        userActivity = nil
         userActivityHeld = false
     }
 }

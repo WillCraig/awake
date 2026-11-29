@@ -427,6 +427,83 @@ private func clock(at wall: Date, monotonic: TimeInterval = 1_000) -> ManualCloc
     #expect(backend.snapshot().count == 1)
 }
 
+@Test func endUserActivityForgetsAnIDPowerdAlreadyReleased() throws {
+    let backend = InMemoryPowerAssertionBackend()
+    try backend.declareUserActivity()
+    let stale = try #require(backend.userActivityAssertionID)
+    backend.drop(id: stale)
+    try backend.endUserActivity()
+    #expect(!backend.userActivityHeld)
+    #expect(backend.userActivityAssertionID == nil)
+    #expect(!backend.isHeld(id: stale))
+}
+
+@Test func declareUserActivityReplacesAnIDPowerdAlreadyReleased() throws {
+    let backend = InMemoryPowerAssertionBackend()
+    try backend.declareUserActivity()
+    let stale = try #require(backend.userActivityAssertionID)
+    backend.drop(id: stale)
+    try backend.declareUserActivity()
+    let refreshed = try #require(backend.userActivityAssertionID)
+    #expect(refreshed != stale)
+    #expect(backend.isHeld(id: refreshed))
+    try backend.endUserActivity()
+    #expect(!backend.isHeld(id: refreshed))
+    #expect(backend.userActivityAssertionID == nil)
+}
+
+/// Issue #32: `IOPMAssertionDeclareUserActivity` is a one-shot. powerd releases
+/// that ID on its own timer and then returns `kIOReturnBadArgument` (`0xe00002c2`).
+/// The daemon still remembered it, so the next `awake on --no-display` failed
+/// while the system assertion stayed healthy.
+@Test func noDisplayCreateSucceedsWhenUserActivityIDIsAlreadyGone() throws {
+    let backend = InMemoryPowerAssertionBackend()
+    let manual = clock(at: date(2026, 11, 29, 1, 26))
+    let engine = try makeEngine(backend: backend, clock: manual)
+    let peer = PeerCredential(uid: 1, pid: 4, processPath: "/bin/awake", processStart: "1.000000")
+    let overnight = try engine.create(
+        CreateCommand(owner: "cli", reason: "Overnight coding agents", mode: .duration(seconds: 12 * 3600)),
+        peer: peer
+    )
+    let systemID = try #require(engine.status().assertions.preventUserIdleSystemSleep.id)
+
+    _ = try engine.create(
+        CreateCommand(owner: "cli", reason: "panel", display: true, mode: .duration(seconds: 30)),
+        peer: peer
+    )
+    let activityID = try #require(backend.userActivityAssertionID)
+    #expect(backend.isHeld(id: activityID))
+    backend.drop(id: activityID)
+    #expect(!backend.isHeld(id: activityID))
+    #expect(backend.userActivityHeld)
+
+    manual.advance(31)
+    // The display hold ends here. Releasing the stale user-activity ID used
+    // to throw, and the daemon logs that and keeps serving, so the next
+    // `awake on` failed the same way.
+    _ = try engine.tick()
+
+    let status = engine.status()
+    #expect(status.holds.map(\.id) == [overnight.hold.id])
+    #expect(status.assertions.preventUserIdleSystemSleep.active)
+    #expect(status.assertions.preventUserIdleSystemSleep.id == systemID)
+    #expect(!status.effective.keepingDisplayAwake)
+
+    let created = try engine.create(
+        CreateCommand(owner: "cli", reason: "Lineament Grok T3", display: false, mode: .duration(seconds: 12 * 3600)),
+        peer: peer
+    )
+    #expect(created.hold.reason == "Lineament Grok T3")
+    #expect(created.warnings.isEmpty)
+    #expect(!backend.userActivityHeld)
+    #expect(backend.userActivityAssertionID == nil)
+    let after = engine.status()
+    #expect(after.assertions.preventUserIdleSystemSleep.active)
+    #expect(after.effective.keepingSystemAwake)
+    #expect(!after.effective.keepingDisplayAwake)
+    #expect(after.holds.map(\.reason).sorted() == ["Lineament Grok T3", "Overnight coding agents"])
+}
+
 @Test func assertionDroppedUnderAnActiveHoldIsRecreatedOnTick() throws {
     let backend = InMemoryPowerAssertionBackend()
     let manual = clockAtDefault()

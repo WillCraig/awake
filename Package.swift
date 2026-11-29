@@ -106,6 +106,10 @@ let package = Package(
             path: "Tests/AwakeTestSupport"
         ),
         .testTarget(
+            name: "AwakeAssertionsTests",
+            dependencies: ["AwakeAssertions"]
+        ),
+        .testTarget(
             name: "AwakeCoreTests",
             dependencies: ["AwakeCore"]
         ),
