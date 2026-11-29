@@ -1,6 +1,6 @@
-# Runs on Will's self-hosted Mac. Do not switch this to a GitHub-hosted
-# runner (no macos-latest, no ubuntu-latest). The runner may not be
-# registered for this repo yet; the workflow is here so it picks up when it is.
+# Portable tests run on GitHub-hosted Ubuntu. Real IOKit tests need the
+# macOS SDK, so they run on macos-latest. Release signing stays on the
+# self-hosted Mac in release.yml.
 name: ci
 
 on:
@@ -14,9 +14,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  swift:
-    runs-on: [self-hosted, macOS]
-    timeout-minutes: 15
+  unit:
+    name: unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Reject case-only name collisions
+        run: bash scripts/check-case-collisions.sh
+      - name: Install Swift
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y binutils gnupg2 libc6-dev libcurl4-openssl-dev libedit2 libpython3-dev libsqlite3-0 libxml2-dev libncurses-dev libz3-dev pkg-config tzdata unzip zlib1g-dev
+          curl -fsSL -o swiftly.tar.gz https://download.swift.org/swiftly/linux/swiftly-$(uname -m).tar.gz
+          tar -xzf swiftly.tar.gz
+          ./swiftly init --assume-yes --quiet-shell-followup --no-modify-profile --skip-install
+          home="${SWIFTLY_HOME_DIR:-$HOME/.local/share/swiftly}"
+          . "$home/env.sh"
+          swiftly install --use --assume-yes 6.4.3
+          {
+            echo "SWIFTLY_HOME_DIR=$home"
+            echo "SWIFTLY_BIN_DIR=$home/bin"
+            echo "SWIFTLY_TOOLCHAINS_DIR=$home/toolchains"
+          } >> "$GITHUB_ENV"
+          echo "$home/bin" >> "$GITHUB_PATH"
+          swift --version
+      - name: Build
+        run: swift build
+      - name: Test
+        run: swift test
+
+  macos:
+    name: macOS tests
+    runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - name: Reject case-only name collisions

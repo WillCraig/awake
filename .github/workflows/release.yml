@@ -1,5 +1,6 @@
-# Signs and notarizes on Will's self-hosted Mac. Never use a GitHub-hosted
-# runner (no macos-latest, no ubuntu-latest). The release is created as a draft.
+# Signs and notarizes on Will's self-hosted Mac. This job stays off
+# GitHub-hosted runners: it needs the Developer ID keychain. Test CI is ci.yml.
+# The release is created as a draft.
 name: release
 
 on:

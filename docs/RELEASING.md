@@ -2,7 +2,7 @@
 
 Whether the repo stays private is pending the distribution decision in [#15](https://github.com/WillCraig/awake/issues/15). This document does not record that decision. `scripts/release.sh` and `.github/workflows/release.yml` build a Developer ID signed, notarized app and attach it to a **draft** GitHub Release. A draft is not published. Nothing in this flow makes the repository public.
 
-The workflow runs on the self-hosted Mac (`runs-on: [self-hosted, macOS, ARM64]`). It does not use a GitHub-hosted runner.
+The release workflow runs on the self-hosted Mac (`runs-on: [self-hosted, macOS, ARM64]`). It does not use a GitHub-hosted runner, because signing needs the Developer ID keychain on that Mac. Test CI is `.github/workflows/ci.yml` and does use hosted runners.
 
 Today the keychain has an Apple Development certificate only. That certificate cannot sign for distribution outside your own machines, and it cannot be notarized. Do the one-time setup below once, on the Mac that will run the release.
 

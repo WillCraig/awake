@@ -25,7 +25,7 @@
 
 ## Global constraints
 
-- CI runs only on Will's self-hosted Mac runner. Never a GitHub-hosted macOS runner. On main, `.github/workflows/ci.yml` uses `runs-on: [self-hosted, macOS]` and `.github/workflows/release.yml` uses `runs-on: [self-hosted, macOS, ARM64]`. This plan does not change those lines.
+- CI runs on GitHub-hosted runners: `ubuntu-latest` for the portable tests and `macos-latest` for the IOKit tests (`.github/workflows/ci.yml`). Release signing stays on the self-hosted Mac (`runs-on: [self-hosted, macOS, ARM64]` in `.github/workflows/release.yml`).
 - Commits are authored by Will Craig, `24501963+WillCraig@users.noreply.github.com`.
 - Anything that can raise a macOS permission prompt waits until Will is at the Mac. CI and unattended agents do not register a login item, request notifications, or touch `~/Desktop`, `~/Documents`, or `~/Downloads`.
 - Whether the repo stays private is pending the distribution decision in [#15](https://github.com/WillCraig/awake/issues/15). This plan does not record that decision. It does not change visibility or publish anything.
@@ -803,7 +803,7 @@ v1 does not schedule that helper, does not add the flag to the protocol, and doe
 
 ## 11. Testing
 
-CI uses Will's self-hosted Mac runner only. `.github/workflows/ci.yml` has `runs-on: [self-hosted, macOS]`. This plan does not change that line. An earlier draft of this section said CI did not exist yet.
+CI runs on GitHub-hosted `ubuntu-latest` and `macos-latest`. See `.github/workflows/ci.yml`. Release signing stays on the self-hosted Mac.
 
 ### 11.1 Unit tests
 
