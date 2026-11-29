@@ -1,6 +1,7 @@
-# Portable tests run on GitHub-hosted Ubuntu. Real IOKit tests need the
-# macOS SDK, so they run on macos-latest. Release signing stays on the
-# self-hosted Mac in release.yml.
+# GitHub-hosted runners only. A public repo must not schedule a self-hosted
+# runner: a fork pull request can change this file and run its code there.
+# ubuntu-latest runs the portable SwiftPM tests. macos-latest runs the suite
+# again where the macOS SDK and IOKit are available.
 name: ci
 
 on:
@@ -8,6 +9,9 @@ on:
     branches:
       - main
   pull_request:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -23,9 +27,10 @@ jobs:
       - name: Reject case-only name collisions
         run: bash scripts/check-case-collisions.sh
       - name: Install Swift
+        working-directory: ${{ runner.temp }}
         run: |
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y binutils gnupg2 libc6-dev libcurl4-openssl-dev libedit2 libpython3-dev libsqlite3-0 libxml2-dev libncurses-dev libz3-dev pkg-config tzdata unzip zlib1g-dev
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y binutils binutils-gold gnupg2 libc6-dev libcurl4-openssl-dev libedit2 libpython3-dev libsqlite3-0 libxml2-dev libncurses-dev libz3-dev pkg-config tzdata unzip zlib1g-dev
           curl -fsSL -o swiftly.tar.gz https://download.swift.org/swiftly/linux/swiftly-$(uname -m).tar.gz
           tar -xzf swiftly.tar.gz
           ./swiftly init --assume-yes --quiet-shell-followup --no-modify-profile --skip-install
@@ -38,6 +43,7 @@ jobs:
             echo "SWIFTLY_TOOLCHAINS_DIR=$home/toolchains"
           } >> "$GITHUB_ENV"
           echo "$home/bin" >> "$GITHUB_PATH"
+          hash -r
           swift --version
       - name: Build
         run: swift build
