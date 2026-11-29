@@ -25,7 +25,7 @@
 
 ## Global constraints
 
-- CI runs on GitHub-hosted runners only: `ubuntu-latest` for the portable tests and `macos-latest` for the IOKit tests (`.github/workflows/ci.yml`). No workflow uses a self-hosted runner. Signing is `scripts/release.sh` on a Mac you control.
+- CI runs on GitHub-hosted runners: `ubuntu-latest` for the portable tests and `macos-latest` for the IOKit tests (`.github/workflows/ci.yml`). Release signing stays on the self-hosted Mac (`runs-on: [self-hosted, macOS, ARM64]` in `.github/workflows/release.yml`). That workflow is a tag push or a manual run. It is not triggered by `pull_request`.
 - Commits are authored by Will Craig, `24501963+WillCraig@users.noreply.github.com`.
 - Anything that can raise a macOS permission prompt waits until Will is at the Mac. CI and unattended agents do not register a login item, request notifications, or touch `~/Desktop`, `~/Documents`, or `~/Downloads`.
 - Whether the repo stays private is pending the distribution decision in [#15](https://github.com/WillCraig/awake/issues/15). This plan does not record that decision. It does not change visibility or publish anything.
@@ -803,7 +803,7 @@ v1 does not schedule that helper, does not add the flag to the protocol, and doe
 
 ## 11. Testing
 
-CI runs on GitHub-hosted `ubuntu-latest` and `macos-latest`. See `.github/workflows/ci.yml`. No workflow uses a self-hosted runner.
+CI runs on GitHub-hosted `ubuntu-latest` and `macos-latest`. See `.github/workflows/ci.yml`. Release signing stays on the self-hosted Mac, and that workflow is not triggered by `pull_request`.
 
 ### 11.1 Unit tests
 
@@ -958,7 +958,7 @@ docs/PLAN.md
 6. **macOS 14.** Is dropping Ventura acceptable?
 7. **`awake off` with no flags.** Proposal: release only the default owner's holds. Should a bare `awake off` be a usage error so a script must pass `--id` or `--all`?
 8. **Owner names.** Free string, or a short list (`will`, `cursor`, `hermes`, `openclaw`, `grok-bot`) so the menu stays predictable?
-9. **Runner.** Resolved: this public repo does not use a self-hosted runner. Menu checks stay a manual session on Will's laptop.
+9. **Runner.** CI is GitHub-hosted. Release signing uses the self-hosted Mac and is not triggered by `pull_request`. Menu checks stay a manual session on Will's laptop.
 10. **M4 timing.** Are signing and notarization in the first implementation pass, or only after M0–M3 are useful on Will's machine?
 11. **Icon and copy.** Any preference over a template menu-bar symbol and the wording "Nothing is holding this Mac awake"?
 

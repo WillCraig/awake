@@ -1,7 +1,8 @@
-# GitHub-hosted runners only. A public repo must not schedule a self-hosted
-# runner: a fork pull request can change this file and run its code there.
-# ubuntu-latest runs the portable SwiftPM tests. macos-latest runs the suite
-# again where the macOS SDK and IOKit are available.
+# Test CI is GitHub-hosted. ubuntu-latest runs the portable SwiftPM tests.
+# macos-latest runs the suite again where the macOS SDK and IOKit are
+# available. Do not add a self-hosted runner here: a fork pull request runs
+# this file. Release signing is release.yml, which is not triggered by
+# pull_request.
 name: ci
 
 on:

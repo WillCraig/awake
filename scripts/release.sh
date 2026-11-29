@@ -24,7 +24,7 @@ if [[ -z "$tag" && "${GITHUB_REF:-}" == refs/tags/v* ]]; then
   tag="${GITHUB_REF#refs/tags/}"
 fi
 if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  die "Usage: scripts/release.sh vX.Y.Z"
+  die "Usage: scripts/release.sh vX.Y.Z (or push a v* tag, or pass the tag to the release workflow)."
 fi
 version="${tag#v}"
 
