@@ -1,8 +1,10 @@
 # Test CI is GitHub-hosted. ubuntu-latest runs the portable SwiftPM tests.
-# macos-latest runs the suite again where the macOS SDK and IOKit are
-# available. Do not add a self-hosted runner here: a fork pull request runs
-# this file. Release signing is release.yml, which is not triggered by
-# pull_request.
+# macos-latest runs that suite where the macOS SDK and IOKit exist, then
+# smoke-tests the unsigned app, the awake CLI, and the MCP server. The smoke
+# test always releases holds and kills the processes it starts. Do not add a
+# self-hosted runner here: a fork pull request runs this file. Release signing
+# is release.yml, which is not triggered by pull_request. There is no
+# formatter or linter in the repo, so CI does not run one.
 name: ci
 
 on:
@@ -27,6 +29,16 @@ jobs:
       - uses: actions/checkout@v5
       - name: Reject case-only name collisions
         run: bash scripts/check-case-collisions.sh
+      - name: Check hosted-runner policy
+        run: bash scripts/check-hosted-runners.sh
+      - name: Check smoke script syntax
+        run: |
+          bash -n scripts/assemble-unsigned-app.sh
+          bash -n scripts/check-hosted-runners.sh
+          bash -n scripts/ci-power.sh
+          bash -n scripts/drop-ci-power-assertions.sh
+          bash -n scripts/smoke-hosted-macos.sh
+          python3 -m py_compile scripts/mcp_smoke.py
       - name: Install Swift
         working-directory: ${{ runner.temp }}
         run: |
@@ -52,14 +64,24 @@ jobs:
         run: swift test
 
   macos:
-    name: macOS tests
+    name: macOS app, CLI, and MCP
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - name: Reject case-only name collisions
         run: bash scripts/check-case-collisions.sh
+      - name: Check hosted-runner policy
+        run: bash scripts/check-hosted-runners.sh
       - name: Build
         run: swift build
-      - name: Test
+      - name: SwiftPM tests (app, CLI, MCP, daemon, core)
         run: swift test
+      - name: Smoke unsigned app, CLI, and MCP
+        run: bash scripts/smoke-hosted-macos.sh
+      - name: Drop leftover keep-awake assertions
+        if: always()
+        run: |
+          if [ -f scripts/drop-ci-power-assertions.sh ]; then
+            bash scripts/drop-ci-power-assertions.sh
+          fi

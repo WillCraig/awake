@@ -1,0 +1,496 @@
+#!/usr/bin/env bash
+# Smoke-test the unsigned app, the CLI, and both MCP entry points on a Mac.
+#
+# Holds last at most 45s, so powerd releases a stranded assertion on its own.
+# The EXIT trap also runs `awake off --all`, kills the processes this script
+# started, and refuses to finish while pmset still lists one of them.
+# This does not call `awake install`, does not load the LaunchAgent, and does
+# not click the menu bar. AwakeMenuBar is launched only long enough to see
+# that a process with no session does not take a sleep assertion.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+
+if [ "$(uname -s)" != "Darwin" ]; then
+  echo "smoke-hosted-macos.sh is macOS-only (this host is $(uname -s))." >&2
+  exit 1
+fi
+
+hold_for=45s
+work=
+state=
+socket=
+app=
+awake=
+serve_pid=
+menu_pid=
+support=
+support_before=absent
+cursor_mcp=
+cursor_before=absent
+prefs=
+prefs_existed=0
+prefs_backup=
+
+die() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+
+cleanup() {
+  local status=$?
+  trap - EXIT INT TERM
+  set +e
+  if [ -n "$awake" ] && [ -x "$awake" ] && [ -n "$socket" ]; then
+    AWAKE_SOCKET="$socket" AWAKE_STATE_DIR="$state" AWAKE_OWNER=ci \
+      "$awake" off --all >/dev/null 2>&1
+  fi
+  if [ -n "$serve_pid" ]; then
+    kill -TERM "$serve_pid" 2>/dev/null
+  fi
+  if [ -n "$menu_pid" ]; then
+    kill -TERM "$menu_pid" 2>/dev/null
+  fi
+  sleep 0.3
+  if [ -n "$serve_pid" ]; then
+    kill -KILL "$serve_pid" 2>/dev/null
+  fi
+  if [ -n "$menu_pid" ]; then
+    kill -KILL "$menu_pid" 2>/dev/null
+  fi
+  bash "$root/scripts/drop-ci-power-assertions.sh" || status=1
+  case "$support" in
+    */Library/Application\ Support/awake)
+      if [ "$support_before" = "absent" ] && [ -d "$support" ]; then
+        rm -rf "$support"
+      fi
+      ;;
+  esac
+  if [ "$prefs_existed" -eq 1 ] && [ -n "$prefs_backup" ] && [ -f "$prefs_backup" ]; then
+    cp "$prefs_backup" "$prefs" 2>/dev/null
+    rm -f "$prefs_backup"
+  elif [ "$prefs_existed" -eq 0 ] && [ -n "$prefs" ]; then
+    rm -f "$prefs"
+  fi
+  case "$work" in
+    /tmp/awake-smoke-*)
+      rm -rf "$work"
+      ;;
+  esac
+  exit "$status"
+}
+
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+
+agent_loaded() {
+  launchctl print "gui/$(id -u)/com.willcraig.awake.daemon" >/dev/null 2>&1
+}
+
+run_text() {
+  local expected=$1
+  shift
+  local output status
+  set +e
+  output=$("$@" 2>&1)
+  status=$?
+  set -e
+  if [ "$status" -ne "$expected" ]; then
+    printf 'exit %s, expected %s:\n%s\n%s\n' "$status" "$expected" "$*" "$output" >&2
+    exit 1
+  fi
+  printf '%s' "$output"
+}
+
+run_json() {
+  local dest=$1
+  shift
+  local status
+  set +e
+  "$@" >"$dest" 2>"$work/cmd.err"
+  status=$?
+  set -e
+  if [ "$status" -ne 0 ]; then
+    echo "command failed ($status): $*" >&2
+    cat "$work/cmd.err" >&2 || true
+    cat "$dest" >&2 || true
+    exit 1
+  fi
+}
+
+expect_status() {
+  local system=$1
+  local display=$2
+  local reason=$3
+  run_json "$work/status.json" "$awake" status --json
+  python3 -c '
+import json, sys
+doc = json.load(open(sys.argv[1]))
+want_system = sys.argv[2] == "true"
+want_display = sys.argv[3] == "true"
+reason = sys.argv[4]
+eff = doc["effective"]
+problems = []
+if eff["keepingSystemAwake"] != want_system:
+    problems.append("keepingSystemAwake=%s want %s" % (eff["keepingSystemAwake"], want_system))
+if eff["keepingDisplayAwake"] != want_display:
+    problems.append("keepingDisplayAwake=%s want %s" % (eff["keepingDisplayAwake"], want_display))
+holds = doc.get("holds") or []
+if reason:
+    reasons = [hold.get("reason") for hold in holds]
+    if reason not in reasons:
+        problems.append("missing reason %s in %s" % (reason, reasons))
+    if eff["holdCount"] != 1:
+        problems.append("holdCount=%s want 1" % eff["holdCount"])
+elif not want_system and not want_display and eff["holdCount"] != 0:
+    problems.append("holdCount=%s want 0" % eff["holdCount"])
+if problems:
+    sys.stderr.write("\n".join(problems) + "\n")
+    sys.stderr.write(json.dumps(doc) + "\n")
+    raise SystemExit(1)
+open(sys.argv[5], "w").write(str(doc["daemon"]["pid"]))
+' "$work/status.json" "$system" "$display" "$reason" "$work/daemon.pid"
+}
+
+pid_assertion_text() {
+  local pid=$1
+  /usr/bin/pmset -g assertions 2>/dev/null | awk -v pid="$pid" '
+    $0 ~ ("pid " pid "\\(") { capture = 1 }
+    capture && $0 ~ /pid [0-9]+\(/ && $0 !~ ("pid " pid "\\(") { capture = 0 }
+    capture { print }
+  '
+}
+
+wait_for_type() {
+  local pid=$1
+  local type=$2
+  local i=0
+  local block
+  while [ "$i" -lt 40 ]; do
+    block=$(pid_assertion_text "$pid" || true)
+    if printf '%s\n' "$block" | grep -F "$type" >/dev/null; then
+      return 0
+    fi
+    sleep 0.2
+    i=$((i + 1))
+  done
+  echo "pid $pid never showed $type in pmset" >&2
+  printf '%s\n' "$block" >&2
+  /usr/bin/pmset -g assertions >&2 || true
+  return 1
+}
+
+wait_pid_clear() {
+  local pid=$1
+  local i=0
+  while [ "$i" -lt 40 ]; do
+    if ! /usr/bin/pmset -g assertions 2>/dev/null | grep -E "pid ${pid}\\(" >/dev/null; then
+      return 0
+    fi
+    sleep 0.2
+    i=$((i + 1))
+  done
+  echo "pid $pid still listed by pmset" >&2
+  /usr/bin/pmset -g assertions >&2 || true
+  return 1
+}
+
+require_daemon_pid() {
+  local daemon_pid
+  daemon_pid=$(cat "$work/daemon.pid")
+  if [ "$daemon_pid" != "$serve_pid" ]; then
+    die "status is talking to pid $daemon_pid, not the server this script started ($serve_pid)"
+  fi
+  printf '%s' "$daemon_pid"
+}
+
+start_server() {
+  local bin=$1
+  shift
+  : >"$work/server.out"
+  : >"$work/server.err"
+  "$bin" "$@" >"$work/server.out" 2>"$work/server.err" &
+  serve_pid=$!
+  local i=0
+  while [ ! -S "$socket" ]; do
+    if ! kill -0 "$serve_pid" 2>/dev/null; then
+      echo "server exited before binding $socket" >&2
+      cat "$work/server.err" >&2 || true
+      exit 1
+    fi
+    i=$((i + 1))
+    if [ "$i" -gt 50 ]; then
+      echo "socket did not appear: $socket" >&2
+      cat "$work/server.err" >&2 || true
+      exit 1
+    fi
+    sleep 0.1
+  done
+  if ! grep -F "listening on $socket" "$work/server.err" >/dev/null; then
+    echo "server did not log its socket" >&2
+    cat "$work/server.err" >&2 || true
+    exit 1
+  fi
+}
+
+stop_server() {
+  if [ -z "$serve_pid" ]; then
+    return 0
+  fi
+  if kill -0 "$serve_pid" 2>/dev/null; then
+    "$awake" off --all >/dev/null 2>&1 || true
+    kill -TERM "$serve_pid" 2>/dev/null || true
+    local i=0
+    while kill -0 "$serve_pid" 2>/dev/null; do
+      i=$((i + 1))
+      if [ "$i" -gt 30 ]; then
+        kill -KILL "$serve_pid" 2>/dev/null || true
+        break
+      fi
+      sleep 0.1
+    done
+  fi
+  wait "$serve_pid" 2>/dev/null || true
+  local stopped=$serve_pid
+  serve_pid=
+  local i=0
+  while [ -S "$socket" ]; do
+    i=$((i + 1))
+    if [ "$i" -gt 30 ]; then
+      rm -f "$socket"
+      break
+    fi
+    sleep 0.1
+  done
+  wait_pid_clear "$stopped"
+}
+
+take_hold() {
+  local reason=$1
+  local display_flag=$2
+  local want_display=$3
+  local with_lease=$4
+  local -a args
+  args=(on --json --owner ci --reason "$reason" --for "$hold_for" "$display_flag")
+  if [ "$with_lease" = "lease" ]; then
+    args+=(--lease 30s)
+  fi
+  run_json "$work/create.json" "$awake" "${args[@]}"
+  local id daemon_pid renewed
+  id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["hold"]["id"])' "$work/create.json")
+  expect_status true "$want_display" "$reason"
+  daemon_pid=$(require_daemon_pid)
+  wait_for_type "$daemon_pid" PreventUserIdleSystemSleep
+  if [ "$want_display" = "true" ]; then
+    wait_for_type "$daemon_pid" PreventUserIdleDisplaySleep
+  else
+    local block
+    block=$(pid_assertion_text "$daemon_pid" || true)
+    if printf '%s\n' "$block" | grep -F PreventUserIdleDisplaySleep >/dev/null; then
+      echo "no-display hold still shows PreventUserIdleDisplaySleep" >&2
+      printf '%s\n' "$block" >&2
+      exit 1
+    fi
+  fi
+  if [ "$with_lease" = "lease" ]; then
+    renewed=$(run_text 0 "$awake" heartbeat --id "$id")
+    case "$renewed" in
+      *"renewed $id"*) ;;
+      *) die "unexpected heartbeat output: $renewed" ;;
+    esac
+  fi
+  run_text 0 "$awake" off --all >/dev/null
+  expect_status false false ""
+  wait_pid_clear "$daemon_pid"
+}
+
+run_mcp() {
+  local reason=$1
+  shift
+  python3 "$root/scripts/mcp_smoke.py" --reason "$reason" --owner ci "$@"
+  expect_status false false ""
+  local daemon_pid
+  daemon_pid=$(require_daemon_pid)
+  wait_pid_clear "$daemon_pid"
+}
+
+launch_menu() {
+  : >"$work/menu.out"
+  : >"$work/menu.err"
+  "$app/Contents/MacOS/AwakeMenuBar" >"$work/menu.out" 2>"$work/menu.err" &
+  menu_pid=$!
+  sleep 1
+  if ! kill -0 "$menu_pid" 2>/dev/null; then
+    echo "AwakeMenuBar exited immediately" >&2
+    cat "$work/menu.out" >&2 || true
+    cat "$work/menu.err" >&2 || true
+    wait "$menu_pid" 2>/dev/null || true
+    menu_pid=
+    exit 1
+  fi
+  sleep 1
+  if ! kill -0 "$menu_pid" 2>/dev/null; then
+    echo "AwakeMenuBar exited during startup" >&2
+    cat "$work/menu.out" >&2 || true
+    cat "$work/menu.err" >&2 || true
+    wait "$menu_pid" 2>/dev/null || true
+    menu_pid=
+    exit 1
+  fi
+  local block
+  block=$(pid_assertion_text "$menu_pid" || true)
+  if printf '%s\n' "$block" | grep -E 'PreventUserIdleSystemSleep|PreventUserIdleDisplaySleep|PreventSystemSleep' >/dev/null; then
+    echo "AwakeMenuBar took a sleep assertion without a menu session" >&2
+    printf '%s\n' "$block" >&2
+    exit 1
+  fi
+  echo "AwakeMenuBar stayed up for 2s with no session. The status item was not clicked."
+  kill -TERM "$menu_pid" 2>/dev/null || true
+  local i=0
+  while kill -0 "$menu_pid" 2>/dev/null; do
+    i=$((i + 1))
+    if [ "$i" -gt 30 ]; then
+      kill -KILL "$menu_pid" 2>/dev/null || true
+      break
+    fi
+    sleep 0.1
+  done
+  wait "$menu_pid" 2>/dev/null || true
+  local stopped=$menu_pid
+  menu_pid=
+  wait_pid_clear "$stopped"
+}
+
+snapshot() {
+  local path=$1
+  if [ -f "$path" ]; then
+    shasum "$path" | awk '{print $1}'
+  elif [ -e "$path" ]; then
+    printf 'dir'
+  else
+    printf 'absent'
+  fi
+}
+
+support_marker() {
+  local now
+  now=$(snapshot "$support/state.json")
+  if [ "$now" = "absent" ] && [ -e "$support" ]; then
+    printf 'dir'
+    return
+  fi
+  printf '%s' "$now"
+}
+
+assert_unchanged() {
+  local label=$1
+  local path=$2
+  local before=$3
+  local now
+  now=$(snapshot "$path")
+  if [ "$now" != "$before" ]; then
+    die "$label changed ($before -> $now)"
+  fi
+}
+
+command -v python3 >/dev/null || die "python3 is required"
+command -v swift >/dev/null || die "swift is required"
+if agent_loaded; then
+  die "com.willcraig.awake.daemon is already loaded. Refusing to smoke-test on top of it."
+fi
+if [ -x /Applications/Awake.app/Contents/MacOS/awake ]; then
+  die "/Applications/Awake.app is already installed. Refusing to smoke-test against it."
+fi
+
+bash "$root/scripts/drop-ci-power-assertions.sh" --check
+
+real_home=$(python3 -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')
+support="$real_home/Library/Application Support/awake"
+cursor_mcp="$real_home/.cursor/mcp.json"
+prefs="$real_home/Library/Preferences/com.willcraig.awake.plist"
+support_before=$(support_marker)
+cursor_before=$(snapshot "$cursor_mcp")
+if [ -f "$prefs" ]; then
+  prefs_existed=1
+  prefs_backup=$(mktemp /tmp/awake-smoke-prefs-XXXXXX)
+  cp "$prefs" "$prefs_backup"
+fi
+
+work=$(mktemp -d /tmp/awake-smoke-XXXXXX)
+state="$work/state"
+socket="$state/awake.sock"
+app="$work/Awake.app"
+mkdir -p "$state" "$work/home"
+export AWAKE_STATE_DIR="$state"
+export AWAKE_SOCKET="$socket"
+export AWAKE_OWNER=ci
+
+# sun_path is 104 bytes. Keep the socket path well under that.
+if [ "${#socket}" -gt 100 ]; then
+  die "socket path is too long: $socket"
+fi
+
+echo "building SwiftPM products"
+bin_dir=$(swift build --show-bin-path | tail -n 1)
+bash "$root/scripts/assemble-unsigned-app.sh" "$bin_dir" "$app"
+awake="$app/Contents/MacOS/awake"
+
+echo "CLI without a server"
+version=$(run_text 0 "$awake" --version)
+case "$version" in
+  *0.0.0*) ;;
+  *) die "unexpected version: $version" ;;
+esac
+help_text=$(run_text 0 "$awake" --help)
+case "$help_text" in
+  *serve*) ;;
+  *) die "help did not mention serve" ;;
+esac
+case "$help_text" in
+  *mcp*) ;;
+  *) die "help did not mention mcp" ;;
+esac
+run_text 2 "$awake" status >/dev/null
+
+echo "setup dry-run"
+setup_home="$work/home"
+setup_out=$(run_text 0 "$awake" setup --dry-run --home "$setup_home" --client cursor)
+case "$setup_out" in
+  *"$setup_home/.cursor/mcp.json"*) ;;
+  *) die "setup dry-run did not name the temp Cursor config: $setup_out" ;;
+esac
+if [ -e "$setup_home/.cursor/mcp.json" ]; then
+  die "setup --dry-run wrote $setup_home/.cursor/mcp.json"
+fi
+case "$setup_out" in
+  *"$awake"*) ;;
+  *) die "setup dry-run did not use the bundled awake binary" ;;
+esac
+
+echo "awake serve"
+start_server "$awake" serve
+take_hold ci-smoke-system --no-display false lease
+take_hold ci-smoke-display --display true no
+run_mcp ci-smoke-mcp-cli --binary "$awake" --extra-arg mcp
+run_mcp ci-smoke-mcp-bin --binary "$app/Contents/MacOS/awake-mcp"
+stop_server
+
+echo "awake-daemon"
+start_server "$app/Contents/MacOS/awake-daemon"
+take_hold ci-smoke-daemon --no-display false no
+stop_server
+
+echo "menu process"
+launch_menu
+
+now_support=$(support_marker)
+if [ "$now_support" != "$support_before" ]; then
+  die "Application Support state changed ($support_before -> $now_support)"
+fi
+assert_unchanged "Cursor mcp.json" "$cursor_mcp" "$cursor_before"
+if agent_loaded; then
+  die "smoke loaded com.willcraig.awake.daemon"
+fi
+
+echo "hosted macOS smoke passed"
