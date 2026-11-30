@@ -46,9 +46,14 @@ public func menuBarBundleToOpen(executablePath: String, holdsBefore: Int, intera
 
 func currentDaemonExecutablePath() -> String {
     #if os(macOS)
-    var size = UInt32(4096)
-    var buffer = [CChar](repeating: 0, count: Int(size))
-    if _NSGetExecutablePath(&buffer, &size) == 0 {
+    let capacity = 4096
+    var buffer = [CChar](repeating: 0, count: capacity)
+    let rc = buffer.withUnsafeMutableBufferPointer { pointer -> Int32 in
+        guard let base = pointer.baseAddress else { return -1 }
+        var size = UInt32(capacity)
+        return _NSGetExecutablePath(base, &size)
+    }
+    if rc == 0 {
         return String(cString: buffer)
     }
     #else
@@ -76,13 +81,13 @@ public struct WorkspaceMenuBarLauncher: MenuBarLaunching {
     public init() {}
 
     public func openMenuBar(at bundleURL: URL) {
-        let open = {
+        let open = { @Sendable in
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = false
             configuration.addsToRecentItems = false
-            NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration) { application, error in
-                guard application == nil, let error else { return }
-                menuLaunchLogger.error("could not open AwakeMenuBar: \(error.localizedDescription, privacy: .public)")
+            NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration) { application, _ in
+                guard application == nil else { return }
+                menuLaunchLogger.error("could not open AwakeMenuBar")
             }
         }
         if Thread.isMainThread {
