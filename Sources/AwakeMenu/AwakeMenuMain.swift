@@ -410,7 +410,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 _ = try awakeTransact(try encodeRequest(request), socketPath: path)
                 outcome = .ok
             } catch {
-                if daemonRunning(afterPollError: error) {
+                if AwakeApp.daemonRunning(afterPollError: error) {
                     let message = (error as? AwakeFailure)?.message ?? error.localizedDescription
                     outcome = .failed(message)
                 } else {
