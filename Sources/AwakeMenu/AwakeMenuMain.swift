@@ -67,7 +67,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let socketPath: String
     private var statusItem: NSStatusItem?
     private var timer: Timer?
-    private var otherHolds: [String] = []
+    private var otherHolds: [MenuRow] = []
     private var daemonRunning = true
     private var lastError: String?
     private var menuOpen = false
@@ -166,6 +166,10 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .end:
             try? controller.end()
             lastError = nil
+        case .turnAllOff:
+            turnAllOff()
+        case .releaseHold(let id):
+            releaseHold(id)
         case .display:
             toggleDisplay()
         case .settings:
@@ -198,9 +202,9 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applyIcon()
     }
 
-    private func applyHoldTitles(_ titles: [String], daemonRunning: Bool) {
-        let changed = titles != otherHolds || daemonRunning != self.daemonRunning
-        otherHolds = titles
+    private func applyOtherHolds(_ rows: [MenuRow], daemonRunning: Bool) {
+        let changed = rows != otherHolds || daemonRunning != self.daemonRunning
+        otherHolds = rows
         self.daemonRunning = daemonRunning
         applyIcon()
         if changed, menuOpen, let menu = statusItem?.menu {
@@ -307,7 +311,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             timeZone: .current,
             keepDisplayAwake: controller.keepDisplayAwake,
             runningApps: currentApps(),
-            otherHoldTitles: otherHolds,
+            otherHolds: otherHolds,
             daemonRunning: daemonRunning
         )
         for entry in sessionMenu(model) {
@@ -363,6 +367,8 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch command.id {
         case "end":
             return MenuToken(.end)
+        case "turn-all-off":
+            return MenuToken(.turnAllOff)
         case "display":
             return MenuToken(.display)
         case "settings":
@@ -377,7 +383,60 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let request = command.request {
                 return MenuToken(.start(request))
             }
+            if let daemonRequest = menuDaemonRequest(for: command.id), case .release(.id(let id)) = daemonRequest {
+                return MenuToken(.releaseHold(id))
+            }
             return MenuToken(.ignore)
+        }
+    }
+
+    private func turnAllOff() {
+        try? controller.end()
+        otherHolds = []
+        lastError = nil
+        dispatch(.release(.all))
+    }
+
+    private func releaseHold(_ id: UUID) {
+        otherHolds.removeAll { $0.id == id }
+        dispatch(.release(.id(id)))
+    }
+
+    private func dispatch(_ request: ClientRequest) {
+        let path = socketPath
+        DispatchQueue.global(qos: .utility).async {
+            let outcome: DaemonRequestOutcome
+            do {
+                _ = try awakeTransact(try encodeRequest(request), socketPath: path)
+                outcome = .ok
+            } catch {
+                if daemonRunning(afterPollError: error) {
+                    let message = (error as? AwakeFailure)?.message ?? error.localizedDescription
+                    outcome = .failed(message)
+                } else {
+                    outcome = .daemonDown
+                }
+            }
+            Task { @MainActor in
+                AwakeMenuDelegate.shared.finishDaemon(outcome)
+            }
+        }
+    }
+
+    private func finishDaemon(_ outcome: DaemonRequestOutcome) {
+        switch outcome {
+        case .ok:
+            lastError = nil
+        case .daemonDown:
+            daemonRunning = false
+        case .failed(let message):
+            lastError = message
+            NSSound.beep()
+        }
+        applyIcon()
+        pollOtherHolds()
+        if menuOpen, let menu = statusItem?.menu {
+            rebuild(menu)
         }
     }
 
@@ -396,7 +455,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if otherHolds.isEmpty {
             statusItem.button?.toolTip = "Awake"
         } else {
-            statusItem.button?.toolTip = otherHolds.joined(separator: "\n")
+            statusItem.button?.toolTip = otherHolds.map(otherHoldLine).joined(separator: "\n")
         }
     }
 
@@ -419,7 +478,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DispatchQueue.global(qos: .utility).async {
             let polled = fetchOtherHolds(socketPath: path)
             Task { @MainActor in
-                AwakeMenuDelegate.shared.applyHoldTitles(polled.titles, daemonRunning: polled.daemonRunning)
+                AwakeMenuDelegate.shared.applyOtherHolds(polled.rows, daemonRunning: polled.daemonRunning)
             }
         }
     }
@@ -443,9 +502,18 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
+/// Crosses from the socket queue to the main actor. `Error` is not Sendable.
+private enum DaemonRequestOutcome: Sendable {
+    case ok
+    case daemonDown
+    case failed(String)
+}
+
 private final class MenuToken: NSObject {
     enum Action {
         case end
+        case turnAllOff
+        case releaseHold(UUID)
         case display
         case settings
         case about
@@ -462,11 +530,11 @@ private final class MenuToken: NSObject {
     }
 }
 
-private func fetchOtherHolds(socketPath: String) -> (titles: [String], daemonRunning: Bool) {
+private func fetchOtherHolds(socketPath: String) -> (rows: [MenuRow], daemonRunning: Bool) {
     do {
         let data = try awakeTransact(try encodeRequest(.status), socketPath: socketPath)
         let status = try decodeStatus(data)
-        return (presentMenu(status, now: Date(), timeZone: .current).rows.map(\.title), true)
+        return (presentMenu(status, now: Date(), timeZone: .current).rows, true)
     } catch {
         return ([], daemonRunning(afterPollError: error))
     }

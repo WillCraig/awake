@@ -40,6 +40,11 @@ public enum MenuCopy {
     public static let daemonDown = "awake serve is not running"
 }
 
+/// One Other-holds row: owner, creator process, reason, and `menuEnd`.
+public func otherHoldLine(_ row: MenuRow) -> String {
+    "\(row.title) — \(row.reason) — \(row.end)"
+}
+
 public enum MenuStart: Equatable, Sendable {
     case indefinite
     case duration(String)

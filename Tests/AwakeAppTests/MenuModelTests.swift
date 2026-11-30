@@ -37,6 +37,7 @@ private func date(_ hour: Int, _ minute: Int) -> Date {
     #expect(menu.rows[0].title == "cursor · awake-mcp")
     #expect(menu.rows[0].reason == "running UI tests")
     #expect(menu.rows[0].end == "1h 12m")
+    #expect(otherHoldLine(menu.rows[0]) == "cursor · awake-mcp — running UI tests — 1h 12m")
     #expect(menu.displayLine == "Display staying on")
     #expect(menu.footer == nil)
     #expect(menu.tooltip == "cursor — running UI tests — 1h 12m")
