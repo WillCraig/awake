@@ -2,7 +2,7 @@
 
 Whether the repo stays private is pending the distribution decision in [#15](https://github.com/WillCraig/awake/issues/15). This document does not record that decision. `scripts/release.sh` and `.github/workflows/release.yml` build a Developer ID signed, notarized app and attach it to a **draft** GitHub Release. A draft is not published. Nothing in this flow makes the repository public.
 
-The workflow runs on the self-hosted Mac (`runs-on: [self-hosted, macOS, ARM64]`). It does not use a GitHub-hosted runner.
+The release workflow runs on the self-hosted Mac (`runs-on: [self-hosted, macOS, ARM64]`) for a tag push or a manual run. It is not triggered by `pull_request`. Signing needs the Developer ID keychain on that Mac. Test CI is `.github/workflows/ci.yml` on `ubuntu-latest` and `macos-latest`.
 
 Today the keychain has an Apple Development certificate only. That certificate cannot sign for distribution outside your own machines, and it cannot be notarized. Do the one-time setup below once, on the Mac that will run the release.
 
@@ -52,6 +52,6 @@ Or run locally:
 scripts/release.sh v0.1.0
 ```
 
-The script refuses to run without the Developer ID certificate or the `awake-notary` profile, and it tells you which of the steps above is missing. On success it uploads `Awake-<version>.dmg`, `Awake-<version>.zip`, and `Awake-<version>.sha256` to a draft release. Open the draft on GitHub and leave it unpublished until you decide otherwise.
+The tag push starts `.github/workflows/release.yml`. That workflow is not triggered by a pull request. The script refuses to run without the Developer ID certificate or the `awake-notary` profile, and it tells you which of the steps above is missing. On success it uploads `Awake-<version>.dmg`, `Awake-<version>.zip`, and `Awake-<version>.sha256` to a draft release. Open the draft on GitHub and leave it unpublished until you decide otherwise.
 
 `awake install` is still the command that registers the login item. Installing the app does not register it by itself. The first `awake install` can show the Login Items prompt.

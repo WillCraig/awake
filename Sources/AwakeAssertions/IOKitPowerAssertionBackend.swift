@@ -63,13 +63,16 @@ public final class IOKitPowerAssertionBackend: PowerAssertionBackend, @unchecked
     }
 
     public func isHeld(id: UInt32) -> Bool {
-        IOPMAssertionCopyProperties(id) != nil
+        propertiesListed(id)
     }
 
     public func declareUserActivity() throws {
         lock.lock()
         defer { lock.unlock() }
-        var assertionID: IOPMAssertionID = hasUserActivityID ? userActivityID : 0
+        var assertionID: IOPMAssertionID = 0
+        if hasUserActivityID, propertiesListed(userActivityID) {
+            assertionID = userActivityID
+        }
         let result = IOPMAssertionDeclareUserActivity(
             Policy.assertionName as CFString,
             kIOPMUserActiveLocal,
@@ -88,11 +91,45 @@ public final class IOKitPowerAssertionBackend: PowerAssertionBackend, @unchecked
         let held = hasUserActivityID
         lock.unlock()
         guard held else { return }
-        try check(IOPMAssertionRelease(assertionID), "release user activity")
+        // DeclareUserActivity's ID is a one-shot. powerd releases it on its own
+        // timer and then answers kIOReturnBadArgument. The system and display
+        // slots already forget an ID powerd no longer lists; this one has to
+        // as well, or the next `awake on` fails even with --no-display.
+        if propertiesListed(assertionID) {
+            let result = IOPMAssertionRelease(assertionID)
+            if result != kIOReturnSuccess, propertiesListed(assertionID) {
+                throw AssertionBackendError("release user activity returned \(hex(result))")
+            }
+        }
         lock.lock()
         hasUserActivityID = false
         userActivityID = 0
         lock.unlock()
+    }
+
+    internal var cachedUserActivityID: UInt32? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard hasUserActivityID else { return nil }
+        return userActivityID
+    }
+
+    /// Releases the cached user-activity assertion the way powerd's timeout
+    /// does, and keeps the ID. A later `endUserActivity` used to pass that
+    /// dead ID to `IOPMAssertionRelease` and fail the next hold.
+    internal func releaseCachedUserActivityWithoutForgetting() {
+        lock.lock()
+        let assertionID = userActivityID
+        let held = hasUserActivityID
+        lock.unlock()
+        guard held else { return }
+        _ = IOPMAssertionRelease(assertionID)
+    }
+
+    private func propertiesListed(_ id: IOPMAssertionID) -> Bool {
+        guard let copied = IOPMAssertionCopyProperties(id) else { return false }
+        _ = copied.takeRetainedValue()
+        return true
     }
 
     private func assertionType(_ kind: AssertionKind) -> CFString {
