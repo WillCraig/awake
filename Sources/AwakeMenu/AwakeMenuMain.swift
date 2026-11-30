@@ -410,12 +410,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 _ = try awakeTransact(try encodeRequest(request), socketPath: path)
                 outcome = .ok
             } catch {
-                if AwakeApp.daemonRunning(afterPollError: error) {
-                    let message = (error as? AwakeFailure)?.message ?? error.localizedDescription
-                    outcome = .failed(message)
-                } else {
-                    outcome = .daemonDown
-                }
+                outcome = daemonRequestOutcome(error)
             }
             Task { @MainActor in
                 AwakeMenuDelegate.shared.finishDaemon(outcome)
@@ -528,6 +523,15 @@ private final class MenuToken: NSObject {
     init(_ action: Action) {
         self.action = action
     }
+}
+
+/// File-level so this calls `daemonRunning(afterPollError:)`. Inside the
+/// menu class that name is the stored flag, and the `AwakeApp` enum hides
+/// the module.
+private func daemonRequestOutcome(_ error: Error) -> DaemonRequestOutcome {
+    guard daemonRunning(afterPollError: error) else { return .daemonDown }
+    let message = (error as? AwakeFailure)?.message ?? error.localizedDescription
+    return .failed(message)
 }
 
 private func fetchOtherHolds(socketPath: String) -> (rows: [MenuRow], daemonRunning: Bool) {
