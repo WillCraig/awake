@@ -109,14 +109,14 @@ On restart, the daemon drops a hold whose hard expiry or lease has passed, whose
 
 | Client | Config | Skill copied |
 | --- | --- | --- |
-| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` | No |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` | `~/Library/Application Support/Claude/skills/awake/SKILL.md` |
 | Claude Code | `~/.claude.json` | `~/.claude/skills/awake/SKILL.md` |
-| Cursor | `~/.cursor/mcp.json` | No |
+| Cursor | `~/.cursor/mcp.json` | `~/.cursor/skills/awake/SKILL.md` |
 | Codex | `~/.codex/config.toml` | `~/.codex/skills/awake/SKILL.md` |
 | Hermes | `~/.hermes/config.yaml` | `~/.hermes/skills/awake/SKILL.md` |
 | OpenClaw | `~/.openclaw/openclaw.json` | `~/.openclaw/skills/awake/SKILL.md` |
 
-The configured command is `/Applications/Awake.app/Contents/MacOS/awake` with argument `mcp` when that binary is executable, otherwise the `awake` that is running. The skill text is [skills/awake/SKILL.md](skills/awake/SKILL.md). It tells the agent to prefer the shortest hold, to leave `display` and `detach` false, and that the person at the Mac has the release-all control.
+The configured command is `/Applications/Awake.app/Contents/MacOS/awake` with argument `mcp` when that binary is executable, otherwise the `awake` that is running. The skill text is [skills/awake/SKILL.md](skills/awake/SKILL.md). `awake setup` copies it for every client in the table. Cursor reads `~/.cursor/skills/awake/SKILL.md`. Claude's help center still installs a Desktop skill by uploading a zip; setup copies the file beside the Desktop config and does not upload it. The skill tells the agent to prefer the shortest hold, to leave `display` and `detach` false, and that the person at the Mac has the release-all control.
 
 If the daemon is down and a LaunchAgent is already approved, the client kickstarts `gui/$UID/com.willcraig.awake.daemon`. The MCP server does not call `register()`.
 
@@ -230,10 +230,6 @@ A later default: an MCP `indefinite` hold requires a lease (60 seconds unless th
 ### The menu says when Indefinitely has been up for 12 hours
 
 An indefinite menu session has no `hardExpiresAt` and no warning. After 12 hours the header gains a line. The session continues until End Session or Quit.
-
-### Skills for Cursor and Claude Desktop
-
-`awake setup` writes their MCP config and does not copy [skills/awake/SKILL.md](skills/awake/SKILL.md). Copy the skill when each client has a directory this repo is willing to own. Until then the README table stays the contract.
 
 ### A notification when a hold starts or ends
 

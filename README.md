@@ -53,9 +53,9 @@ Clients it knows:
 
 | Client | Config | Skill |
 | --- | --- | --- |
-| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` | not installed; Desktop has no documented skills directory |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` | `~/Library/Application Support/Claude/skills/awake/SKILL.md` |
 | Claude Code | `~/.claude.json` | `~/.claude/skills/awake/SKILL.md` |
-| Cursor | `~/.cursor/mcp.json` | not installed |
+| Cursor | `~/.cursor/mcp.json` | `~/.cursor/skills/awake/SKILL.md` |
 | Codex | `~/.codex/config.toml` | `~/.codex/skills/awake/SKILL.md` |
 | Hermes Agent | `~/.hermes/config.yaml` | `~/.hermes/skills/awake/SKILL.md` |
 | OpenClaw | `~/.openclaw/openclaw.json` | `~/.openclaw/skills/awake/SKILL.md` |
@@ -122,14 +122,16 @@ The tools are `create_hold`, `release_hold`, `renew_hold`, and `get_status`. `re
 
 ## Skill
 
-The text is [skills/awake/SKILL.md](skills/awake/SKILL.md). `awake setup` copies it for Claude Code, Codex, Hermes, and OpenClaw. To install it by hand:
+The text is [skills/awake/SKILL.md](skills/awake/SKILL.md). `awake setup` copies it for every client in the table above. Cursor reads `~/.cursor/skills/awake/SKILL.md`. Claude's help center still installs a Desktop skill by uploading a zip in Customize → Skills. `awake setup` copies the file to the Desktop path in the table and does not upload it. To install the file by hand:
 
 ```bash
-mkdir -p ~/.claude/skills/awake ~/.codex/skills/awake ~/.hermes/skills/awake ~/.openclaw/skills/awake
+mkdir -p ~/.claude/skills/awake ~/.cursor/skills/awake ~/.codex/skills/awake ~/.hermes/skills/awake ~/.openclaw/skills/awake "$HOME/Library/Application Support/Claude/skills/awake"
 cp skills/awake/SKILL.md ~/.claude/skills/awake/SKILL.md
+cp skills/awake/SKILL.md ~/.cursor/skills/awake/SKILL.md
 cp skills/awake/SKILL.md ~/.codex/skills/awake/SKILL.md
 cp skills/awake/SKILL.md ~/.hermes/skills/awake/SKILL.md
 cp skills/awake/SKILL.md ~/.openclaw/skills/awake/SKILL.md
+cp skills/awake/SKILL.md "$HOME/Library/Application Support/Claude/skills/awake/SKILL.md"
 ```
 
 ## CLI

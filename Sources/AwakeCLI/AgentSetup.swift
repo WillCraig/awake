@@ -31,18 +31,20 @@ enum AgentClient: String, CaseIterable {
         }
     }
 
-    var skillRelativePath: String? {
+    var skillRelativePath: String {
         switch self {
+        case .claudeDesktop:
+            return "Library/Application Support/Claude/skills/awake/SKILL.md"
         case .claudeCode:
             return ".claude/skills/awake/SKILL.md"
+        case .cursor:
+            return ".cursor/skills/awake/SKILL.md"
+        case .codex:
+            return ".codex/skills/awake/SKILL.md"
         case .hermes:
             return ".hermes/skills/awake/SKILL.md"
         case .openclaw:
             return ".openclaw/skills/awake/SKILL.md"
-        case .codex:
-            return ".codex/skills/awake/SKILL.md"
-        case .claudeDesktop, .cursor:
-            return nil
         }
     }
 
@@ -126,12 +128,10 @@ func runAgentSetup(
         let before = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
         let after = try renderConfig(client: client, current: before, command: command, uninstall: uninstall)
         report += try applyFile(url: configURL, before: before, after: after, dryRun: dryRun)
-        if let relative = client.skillRelativePath {
-            let skillURL = resolve(home, relative)
-            let skillBefore = (try? String(contentsOf: skillURL, encoding: .utf8)) ?? ""
-            let skillAfter = uninstall ? "" : skill
-            report += try applyFile(url: skillURL, before: skillBefore, after: skillAfter, dryRun: dryRun)
-        }
+        let skillURL = resolve(home, client.skillRelativePath)
+        let skillBefore = (try? String(contentsOf: skillURL, encoding: .utf8)) ?? ""
+        let skillAfter = uninstall ? "" : skill
+        report += try applyFile(url: skillURL, before: skillBefore, after: skillAfter, dryRun: dryRun)
     }
     return report
 }
