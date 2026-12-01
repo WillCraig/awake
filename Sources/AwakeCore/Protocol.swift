@@ -90,6 +90,7 @@ public enum ClientRequest: Equatable, Sendable {
     case release(ReleaseSelector)
     case heartbeat(UUID)
     case status
+    case setDisplay(id: UUID, enabled: Bool)
 }
 
 public func encodeRequest(_ request: ClientRequest, timeZone: TimeZone = .current) throws -> Data {
@@ -115,6 +116,8 @@ public func encodeRequest(_ request: ClientRequest, timeZone: TimeZone = .curren
         body = RequestBody(version: Policy.version, op: "heartbeat", owner: nil, reason: nil, interactive: nil, display: nil, mode: nil, hardMaxSeconds: nil, leaseSeconds: nil, watchPid: nil, id: id.uuidString, all: nil, releaseOwner: nil)
     case .status:
         body = RequestBody(version: Policy.version, op: "status", owner: nil, reason: nil, interactive: nil, display: nil, mode: nil, hardMaxSeconds: nil, leaseSeconds: nil, watchPid: nil, id: nil, all: nil, releaseOwner: nil)
+    case .setDisplay(let id, let enabled):
+        body = RequestBody(version: Policy.version, op: "display", owner: nil, reason: nil, interactive: nil, display: enabled, mode: nil, hardMaxSeconds: nil, leaseSeconds: nil, watchPid: nil, id: id.uuidString, all: nil, releaseOwner: nil)
     }
     return try makeEncoder(timeZone: timeZone).encode(body)
 }
@@ -165,6 +168,11 @@ public func decodeRequest(_ data: Data) throws -> ClientRequest {
         return .heartbeat(uuid)
     case "status":
         return .status
+    case "display":
+        guard let id = body.id, let uuid = UUID(uuidString: id), let enabled = body.display else {
+            throw AwakeFailure.usage("display needs a hold id")
+        }
+        return .setDisplay(id: uuid, enabled: enabled)
     default:
         throw AwakeFailure.usage("unknown op \(body.op)")
     }

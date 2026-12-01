@@ -198,6 +198,10 @@ public final class HoldEngine: @unchecked Sendable {
         try locked { try releaseLocked(selector) }
     }
 
+    public func setDisplay(id: UUID, enabled: Bool) throws -> Hold {
+        try locked { try setDisplayLocked(id: id, enabled: enabled) }
+    }
+
     public func heartbeat(id: UUID) throws -> Hold {
         try locked { try heartbeatLocked(id) }
     }
@@ -354,6 +358,35 @@ public final class HoldEngine: @unchecked Sendable {
         try syncAssertions(now: now.wall)
         try persist(now)
         return ids
+    }
+
+    private func setDisplayLocked(id: UUID, enabled: Bool) throws -> Hold {
+        let now = clock.now()
+        guard let index = holds.firstIndex(where: { $0.id == id }) else {
+            throw AwakeFailure.holdNotFound("no hold \(id.uuidString)")
+        }
+        let previous = holds[index].display
+        if previous == enabled {
+            return holds[index]
+        }
+        holds[index].display = enabled
+        do {
+            try syncAssertions(now: now.wall)
+        } catch {
+            holds[index].display = previous
+            try? syncAssertions(now: now.wall)
+            throw AwakeFailure.assertionFailed("could not update the power assertion (\(describe(error)))")
+        }
+        if enabled {
+            do {
+                try backend.declareUserActivity()
+                userActivityHeld = true
+            } catch {
+                // The display assertion is the hold. The one-shot wake is best-effort.
+            }
+        }
+        try persist(now)
+        return holds[index]
     }
 
     private func heartbeatLocked(_ id: UUID) throws -> Hold {
