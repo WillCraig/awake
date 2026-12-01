@@ -1,6 +1,6 @@
 # Contributing
 
-awake is private today. Do not make the repository public, publish a GitHub Release, or push the Homebrew tap to a public remote unless Will says so. The distribution decision is still open in [#15](https://github.com/WillCraig/awake/issues/15); this file does not record it.
+`WillCraig/awake` is a public repository. Do not publish a GitHub Release, or push `WillCraig/homebrew-tap` to a public remote, unless Will says so. That tap decision is still open in [#15](https://github.com/WillCraig/awake/issues/15); this file does not record it.
 
 - CI is `.github/workflows/ci.yml`, on GitHub-hosted runners only. `ubuntu-latest` runs the portable SwiftPM tests. `macos-latest` runs those tests again, including IOKit, then smoke-tests the unsigned app bundle, the `awake` CLI, and the MCP server (`scripts/smoke-hosted-macos.sh`). The smoke test uses a private socket, caps holds at 45 seconds, and on the way out releases them and kills the processes it started. It does not call `awake install` and it does not click the menu bar. Do not add a self-hosted runner to that workflow. Release signing stays on the self-hosted Mac in `.github/workflows/release.yml`, which is a tag push or a manual run and is not triggered by `pull_request`.
 - Commit as `Will Craig <24501963+WillCraig@users.noreply.github.com>`.

@@ -6,17 +6,17 @@ awake keeps a Mac from idle-sleeping for a named reason, then lets go. A person 
 
 The menu leaves this as a disabled item titled "Closing the lid can still sleep this Mac" (`Sources/AwakeApp/SessionMenu.swift`). The IOKit backend's comment on the idle assertions is: "`PreventUserIdleSystemSleep` and `PreventUserIdleDisplaySleep` do not keep a closed laptop awake" (`Sources/AwakeAssertions/IOKitPowerAssertionBackend.swift`). A menu session also creates `PreventSystemSleep` when the display is allowed to sleep (`createAssertions` in `Sources/AwakeApp/MenuSession.swift`). Nothing under `Sources` invokes `pmset` or writes the `SleepDisabled` power setting. `NSAppSleepDisabled` in `Sources/AwakeMenu/Info.plist`, and `ProcessInfo.beginActivity` with `.idleSystemSleepDisabled`, only keep the menu process from App Nap and automatic termination. They are not that power setting.
 
-The repository is private today. Installing from the private Homebrew tap needs a GitHub token that can read `WillCraig/awake` and `WillCraig/homebrew-tap`. Whether the repositories stay private is pending the distribution decision in [#15](https://github.com/WillCraig/awake/issues/15). This README does not record that decision, and these are the current private install steps, not a public-release path.
+`WillCraig/awake` is a public repository. `WillCraig/homebrew-tap` is still private, and the cask in this repo is a placeholder, so the Homebrew steps below are a private-tap install, not a public release. Whether the tap becomes public is pending [#15](https://github.com/WillCraig/awake/issues/15). This README does not record that decision. The product plan is [ROADMAP.md](ROADMAP.md).
 
 ## Install with Homebrew
 
 ```bash
-export HOMEBREW_GITHUB_API_TOKEN="a token that can read WillCraig/awake and WillCraig/homebrew-tap"
+export HOMEBREW_GITHUB_API_TOKEN="a token that can read WillCraig/homebrew-tap"
 brew tap WillCraig/tap
 brew install --cask awake
 ```
 
-`WillCraig/tap` is the private repo `WillCraig/homebrew-tap`. The cask source in this repo is [packaging/homebrew/Casks/awake.rb](packaging/homebrew/Casks/awake.rb). It copies `Awake.app` to `/Applications` and links the `awake` command from `Awake.app/Contents/MacOS/awake`.
+`WillCraig/tap` is the private repo `WillCraig/homebrew-tap`. The cask source in this repo is [packaging/homebrew/Casks/awake.rb](packaging/homebrew/Casks/awake.rb). The checked-in cask is a placeholder (`version "0.0.0"`, zero sha256). It does not install a real app. Once the version and sha256 point at a real zip, that file copies `Awake.app` to `/Applications` and links `awake` from `Awake.app/Contents/MacOS/awake`.
 
 The cask does not register a login item. When you want the daemon at login:
 
@@ -34,7 +34,24 @@ Swift 6 on macOS 14 or later:
 swift build -c release
 ```
 
-Binaries land in `.build/release/`: `awake`, `awake-mcp`, `awake-daemon`, and `AwakeMenuBar`. `swift test` also runs on Linux against an in-memory power backend. Signing and notarization are [docs/RELEASING.md](docs/RELEASING.md).
+Binaries land in `.build/release/`: `awake`, `awake-mcp`, `awake-daemon`, and `AwakeMenuBar`. `swift test` also runs on Linux against an in-memory power backend. That run does not build the Linux port. Signing and notarization are [docs/RELEASING.md](docs/RELEASING.md).
+
+## Linux port
+
+[WillCraig/awake-linux](https://github.com/WillCraig/awake-linux) is a separate private repository. It is a C++ program aimed at Omarchy. It is not this Swift package.
+
+| | This repo (Mac) | awake-linux |
+| --- | --- | --- |
+| What holds the machine | IOKit assertions. The menu session stays in `AwakeMenuBar`. Daemon holds stay in `awake serve` or the LaunchAgent `com.willcraig.awake.daemon`. | One logind inhibitor, `Inhibit(what=sleep:idle, mode=block)`. `--display` asks for a ScreenSaver inhibit. |
+| Menu | Status item. The symbol is `cup.and.saucer`, filled while a session is up. No Dock icon. | `awake tray`, a StatusNotifierItem. `awake install` does not start it. |
+| State | `~/Library/Application Support/awake/` (`state.json`, `awake.sock`). `AWAKE_STATE_DIR` and `AWAKE_SOCKET`. There is no `AWAKE_STATE`. | `~/.local/share/awake/` by default. `AWAKE_STATE_DIR` sets the directory, `AWAKE_STATE` sets the state file, `AWAKE_SOCKET` sets the socket. |
+| Install today | Build with `swift build`, or the private tap above. The cask is a placeholder. No release is published. | Git checkout and `cmake --install`. AUR, `.deb`, and `.rpm` are not published. See that repo's `docs/INSTALL.md`. |
+| `awake install` | Registers the LaunchAgent. macOS may ask about a login item. | Enables and starts the systemd user unit `awake.service`. |
+| Version string | `0.0.0` | `0.1.0` in the tree. Not a published release. |
+| Human status | "this Mac". Empty daemon list: "Nothing is holding this Mac awake." With holds: `system awake` or `system can idle-sleep`, then `display staying on` or `display can dim`. | "this computer", and the same lines. |
+| `claude-desktop` setup | Writes `~/Library/Application Support/Claude/claude_desktop_config.json`. | Prints `unsupported on Linux` and writes no file. |
+
+JSON and MCP strings say "this Mac" on both. Closing the lid can still sleep the Mac. The Linux inhibitor does not include lid-switch.
 
 ## Set up agents
 
@@ -165,4 +182,4 @@ State lives in `~/Library/Application Support/awake/` (`state.json` and `awake.s
 
 Exit codes: 0 success, 1 usage, 2 `awake serve` is not running, 3 hold not found, 4 policy refusal, 5 the power assertion could not be created.
 
-The historical v1 plan is [docs/PLAN.md](docs/PLAN.md). Current behavior is this README. Open production status is issues [#10](https://github.com/WillCraig/awake/issues/10) through [#16](https://github.com/WillCraig/awake/issues/16).
+The product plan is [ROADMAP.md](ROADMAP.md). The historical v1 plan is [docs/PLAN.md](docs/PLAN.md). Current behavior is this README. Open production status is issues [#10](https://github.com/WillCraig/awake/issues/10) through [#16](https://github.com/WillCraig/awake/issues/16).
