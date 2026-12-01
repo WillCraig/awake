@@ -17,9 +17,11 @@ cask "awake" do
   zap trash: "~/Library/Application Support/awake"
 
   caveats <<~EOS
-    This tap and the awake repo are private. Until they are public, export
-    HOMEBREW_GITHUB_API_TOKEN with access to WillCraig/awake and
-    WillCraig/homebrew-tap before brew install.
+    This cask is a placeholder: version 0.0.0 and a zero sha256. It does
+    not install a real app. WillCraig/awake is public. WillCraig/homebrew-tap
+    is private. Export HOMEBREW_GITHUB_API_TOKEN with access to
+    WillCraig/homebrew-tap before brew tap. Whether that tap becomes public
+    is still open.
 
     Installing the cask does not register a login item. Run `awake install`
     when you want the background item, and approve the prompt.

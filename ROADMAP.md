@@ -10,9 +10,9 @@ The version string is `0.0.0` (`Policy.productVersion` in `Sources/AwakeCore/Sup
 
 ## Distribution, as it stands
 
-GitHub reports `WillCraig/awake` as a public repository. `WillCraig/homebrew-tap` is still private. No release is published.
+GitHub reports `WillCraig/awake` as a public repository. `WillCraig/homebrew-tap` is still private. No release is published. The Linux port is the separate private repository [WillCraig/awake-linux](https://github.com/WillCraig/awake-linux). It is not this Swift package.
 
-The README, CONTRIBUTING, `docs/RELEASING.md`, `packaging/homebrew/README.md`, and the cask caveats still describe a private install and leave the choice open on [#15](https://github.com/WillCraig/awake/issues/15). The GitHub description still says "private, planning". This roadmap records the split. It does not close #15.
+The README, CONTRIBUTING, `docs/RELEASING.md`, `packaging/homebrew/README.md`, and the cask caveats say the source repo is public, the tap is private, and the cask is a placeholder. They leave the tap choice open on [#15](https://github.com/WillCraig/awake/issues/15). The GitHub description still says "private, planning". This roadmap records the split. It does not close #15.
 
 ## Two ways the Mac stays awake
 
@@ -192,12 +192,12 @@ Done when `pmset -g assertions` shows `PreventUserIdleSystemSleep` owned by `awa
 
 ### 6. Docs match the two repositories
 
-[#15](https://github.com/WillCraig/awake/issues/15) is still open. [#30](https://github.com/WillCraig/awake/pull/30) marked `docs/PLAN.md` historical and put the lid-close limit in the README. The remaining decision is Will's:
+[#15](https://github.com/WillCraig/awake/issues/15) is still open. [#30](https://github.com/WillCraig/awake/pull/30) marked `docs/PLAN.md` historical and put the lid-close limit in the README. The README now says the source repo is public, links this file, and still says the tap is private and the cask is a placeholder. It also says what this Mac app does and what the private Linux repository does. The GitHub description still says "private, planning". Changing that setting is not part of the tap decision, and this file does not change it. The remaining decision is Will's:
 
 - Public tap and a published release, so a colleague installs with two brew commands.
 - Private tap, token install, and a named pilot list.
 
-Record the choice in the README. Until then the README should at least stop saying `WillCraig/awake` is private, and should keep saying the tap is private and the cask is a placeholder. Update the GitHub description off "private, planning". Link this roadmap from the README in that same docs change. This file is not that decision.
+Record the choice in the README. This file is not that decision.
 
 ### 7. A colleague, from the README alone
 
