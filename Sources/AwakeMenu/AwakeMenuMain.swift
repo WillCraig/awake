@@ -150,8 +150,18 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if menuOpen, let menu = statusItem?.menu {
             if controller.session == nil, ended != nil {
                 rebuild(menu)
-            } else if let session = controller.session, let header = menu.item(withTag: 1) {
-                header.title = sessionStatusTitle(session, now: Date(), timeZone: .current)
+            } else if let session = controller.session {
+                let now = Date()
+                if let header = menu.item(withTag: 1) {
+                    header.title = sessionStatusTitle(session, now: now, timeZone: .current)
+                }
+                if let line = indefiniteLongSessionLine(session, now: now) {
+                    if let notice = menu.item(withTag: 2) {
+                        notice.title = line
+                    } else {
+                        rebuild(menu)
+                    }
+                }
             }
         }
         pulses += 1
@@ -313,8 +323,14 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for entry in sessionMenu(model) {
             menu.addItem(makeItem(entry))
         }
-        if controller.session != nil {
-            menu.item(at: lastError == nil ? 0 : 1)?.tag = 1
+        if let session = controller.session {
+            let base = lastError == nil ? 0 : 1
+            menu.item(at: base)?.tag = 1
+            let now = Date()
+            if let line = indefiniteLongSessionLine(session, now: now),
+               let notice = menu.item(withTitle: line) {
+                notice.tag = 2
+            }
         }
     }
 
