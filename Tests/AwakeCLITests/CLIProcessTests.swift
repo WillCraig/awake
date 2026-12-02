@@ -216,6 +216,216 @@ import Glibc
     _ = try runOnce(client, ["off", "--all"], environment: environment)
 }
 
+@Test func cliExitCodesWhenDaemonIsDown() throws {
+    let client = try builtProduct(named: "awake", sourceFile: #filePath)
+    let locations = makeIsolatedLocations()
+    let environment = childEnvironment(locations: locations)
+    let someID = UUID().uuidString
+
+    for args in [
+        ["status"],
+        ["on", "--for", "1m", "--reason", "daemon-down"],
+        ["off", "--all"],
+        ["heartbeat", "--id", someID],
+    ] {
+        let result = try runSplit(client, args, environment: environment)
+        #expect(result.status == 2, "args \(args) exited \(result.status): \(result.stderr)")
+    }
+
+    let jsonResult = try runSplit(client, ["status", "--json"], environment: environment)
+    #expect(jsonResult.status == 2)
+    let doc = try #require(try JSONSerialization.jsonObject(with: Data(jsonResult.stdout.utf8)) as? [String: Any])
+    #expect(doc["ok"] as? Bool == false)
+    let error = try #require(doc["error"] as? [String: Any])
+    #expect(error["code"] as? String == "daemon_unavailable")
+    #expect(jsonResult.stderr.contains("awake:"))
+}
+
+@Test func cliExitCodeOneForUsageErrors() throws {
+    let client = try builtProduct(named: "awake", sourceFile: #filePath)
+    let locations = makeIsolatedLocations()
+    let environment = childEnvironment(locations: locations)
+
+    let cases: [[String]] = [
+        ["on", "--reason", "missing-mode"],
+        ["on", "--indefinite", "--for", "1m", "--reason", "two-modes"],
+        ["on", "--for", "10", "--reason", "bare-number"],
+        ["on", "--until", "2020-01-01T00:00:00Z", "--reason", "past-iso"],
+        ["on", "--while-pid", "1", "--reason", "init-pid"],
+        ["off", "--id", "not-a-uuid"],
+        ["off", "--all", "--owner", "cli"],
+        ["heartbeat", "--id", "not-a-uuid"],
+        ["setup", "--dry-run", "--client", "not-a-real-client"],
+    ]
+    for args in cases {
+        let result = try runSplit(client, args, environment: environment)
+        #expect(result.status == 1, "args \(args) exited \(result.status), want 1; stderr: \(result.stderr)")
+    }
+}
+
+@Test func cliExitCodeThreeForMissingHold() throws {
+    let daemon = try IsolatedDaemon()
+    defer { daemon.cleanup() }
+    let client = try builtProduct(named: "awake", sourceFile: #filePath)
+    let environment = childEnvironment(locations: daemon.locations)
+    let missing = UUID().uuidString
+
+    let offMissing = try runSplit(client, ["off", "--id", missing], environment: environment)
+    #expect(offMissing.status == 3, "stderr: \(offMissing.stderr)")
+
+    let heartbeatMissing = try runSplit(client, ["heartbeat", "--id", missing, "--json"], environment: environment)
+    #expect(heartbeatMissing.status == 3, "stderr: \(heartbeatMissing.stderr)")
+    let doc = try #require(try JSONSerialization.jsonObject(with: Data(heartbeatMissing.stdout.utf8)) as? [String: Any])
+    #expect(doc["ok"] as? Bool == false)
+    let error = try #require(doc["error"] as? [String: Any])
+    #expect(error["code"] as? String == "hold_not_found")
+}
+
+@Test func cliExitCodeFourForPolicyRefusal() throws {
+    let daemon = try IsolatedDaemon()
+    defer { daemon.cleanup() }
+    let client = try builtProduct(named: "awake", sourceFile: #filePath)
+    let environment = childEnvironment(locations: daemon.locations)
+    let homePath = FileManager.default.homeDirectoryForCurrentUser.path
+
+    let cases: [[String]] = [
+        ["on", "--while-file", "/", "--reason", "root-dir"],
+        ["on", "--while-file", homePath, "--reason", "home-dir"],
+        ["on", "--while-pid", "99999999", "--reason", "dead-pid"],
+        ["on", "--for", "1m", "--owner", "has space", "--reason", "bad-owner"],
+        ["on", "--for", "1m", "--reason", "   "],
+        ["on", "--while-file", "/tmp/awake-nonexistent-\(UUID().uuidString)", "--settle", "1s", "--reason", "short-settle"],
+    ]
+    for args in cases {
+        let result = try runSplit(client, args + ["--json"], environment: environment)
+        #expect(result.status == 4, "args \(args) exited \(result.status), want 4; stderr: \(result.stderr)")
+        let doc = try #require(try JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any])
+        #expect(doc["ok"] as? Bool == false)
+    }
+}
+
+@Test func cliEndToEndCommandsAndOwners() throws {
+    let daemon = try IsolatedDaemon()
+    defer { daemon.cleanup() }
+    let client = try builtProduct(named: "awake", sourceFile: #filePath)
+    let baseEnv = childEnvironment(locations: daemon.locations)
+
+    let version = try runSplit(client, ["--version"], environment: baseEnv)
+    #expect(version.status == 0)
+    #expect(version.stdout.contains("0.0.0"))
+
+    let emptyStatus = try runSplit(client, ["status"], environment: baseEnv)
+    #expect(emptyStatus.status == 0)
+    #expect(emptyStatus.stdout.contains("holding this Mac awake"))
+
+    // Create a leased display hold under owner alpha.
+    let alpha = try runSplit(
+        client,
+        ["on", "--for", "1h", "--display", "--owner", "alpha", "--lease", "--reason", "render-alpha", "--json"],
+        environment: baseEnv
+    )
+    #expect(alpha.status == 0, "stderr: \(alpha.stderr)")
+    let alphaDoc = try #require(try JSONSerialization.jsonObject(with: Data(alpha.stdout.utf8)) as? [String: Any])
+    let alphaHold = try #require(alphaDoc["hold"] as? [String: Any])
+    let alphaID = try #require(alphaHold["id"] as? String)
+    let alphaLease = try #require(alphaHold["lease"] as? [String: Any])
+    #expect(alphaLease["required"] as? Bool == true)
+    #expect(alphaLease["seconds"] as? Int == 60)
+
+    // Renew lease via heartbeat.
+    let renewed = try runSplit(client, ["heartbeat", "--id", alphaID], environment: baseEnv)
+    #expect(renewed.status == 0, "stderr: \(renewed.stderr)")
+    #expect(renewed.stdout.contains("renewed \(alphaID)"))
+
+    // Create an indefinite hold under AWAKE_OWNER=beta (defaults to 2h hard max).
+    var betaEnv = baseEnv
+    betaEnv["AWAKE_OWNER"] = "beta"
+    let beta = try runSplit(client, ["on", "--indefinite", "--reason", "job-beta", "--json"], environment: betaEnv)
+    #expect(beta.status == 0, "stderr: \(beta.stderr)")
+
+    // Create a while-file hold under owner gamma.
+    let watchedFile = daemon.locations.directory.appendingPathComponent("download.bin")
+    try Data("partial".utf8).write(to: watchedFile)
+    let gamma = try runSplit(
+        client,
+        ["on", "--while-file", watchedFile.path, "--settle", "5s", "--owner", "gamma", "--reason", "watch-gamma", "--json"],
+        environment: baseEnv
+    )
+    #expect(gamma.status == 0, "stderr: \(gamma.stderr)")
+    let gammaDoc = try #require(try JSONSerialization.jsonObject(with: Data(gamma.stdout.utf8)) as? [String: Any])
+    let gammaID = try #require((gammaDoc["hold"] as? [String: Any])?["id"] as? String)
+
+    // Verify status --json shows all three holds and display staying on.
+    let statusJSON = try runSplit(client, ["status", "--json"], environment: baseEnv)
+    #expect(statusJSON.status == 0)
+    let statusDoc = try #require(try JSONSerialization.jsonObject(with: Data(statusJSON.stdout.utf8)) as? [String: Any])
+    let effective = try #require(statusDoc["effective"] as? [String: Any])
+    #expect(effective["keepingSystemAwake"] as? Bool == true)
+    #expect(effective["keepingDisplayAwake"] as? Bool == true)
+    #expect(effective["holdCount"] as? Int == 3)
+
+    // Release gamma by --id.
+    let offGamma = try runSplit(client, ["off", "--id", gammaID], environment: baseEnv)
+    #expect(offGamma.status == 0)
+    #expect(offGamma.stdout.contains("released \(gammaID)"))
+
+    // Release beta using default owner from AWAKE_OWNER=beta.
+    let offBeta = try runSplit(client, ["off"], environment: betaEnv)
+    #expect(offBeta.status == 0)
+
+    // Alpha remains; release all clears it.
+    let midStatus = try runSplit(client, ["status", "--json"], environment: baseEnv)
+    let midDoc = try #require(try JSONSerialization.jsonObject(with: Data(midStatus.stdout.utf8)) as? [String: Any])
+    let midHolds = try #require(midDoc["holds"] as? [[String: Any]])
+    #expect(midHolds.map { $0["owner"] as? String } == ["alpha"])
+
+    let offAll = try runSplit(client, ["off", "--all"], environment: baseEnv)
+    #expect(offAll.status == 0)
+
+    let finalStatus = try runSplit(client, ["status", "--json"], environment: baseEnv)
+    let finalDoc = try #require(try JSONSerialization.jsonObject(with: Data(finalStatus.stdout.utf8)) as? [String: Any])
+    let finalEffective = try #require(finalDoc["effective"] as? [String: Any])
+    #expect(finalEffective["holdCount"] as? Int == 0)
+    #expect(finalEffective["keepingSystemAwake"] as? Bool == false)
+    #expect(finalEffective["keepingDisplayAwake"] as? Bool == false)
+}
+
+private func runSplit(
+    _ binary: URL,
+    _ arguments: [String],
+    environment: [String: String]
+) throws -> (status: Int32, stdout: String, stderr: String) {
+    let process = Process()
+    process.executableURL = binary
+    process.arguments = arguments
+    process.environment = environment
+    process.standardInput = FileHandle(forReadingAtPath: "/dev/null")
+    let outPipe = Pipe()
+    let errPipe = Pipe()
+    process.standardOutput = outPipe
+    process.standardError = errPipe
+    try process.run()
+    let errBox = DataBox()
+    let group = DispatchGroup()
+    group.enter()
+    Thread.detachNewThread {
+        errBox.data = errPipe.fileHandleForReading.readDataToEndOfFile()
+        group.leave()
+    }
+    let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+    group.wait()
+    process.waitUntilExit()
+    return (
+        process.terminationStatus,
+        String(data: outData, encoding: .utf8) ?? "",
+        String(data: errBox.data, encoding: .utf8) ?? ""
+    )
+}
+
+private final class DataBox: @unchecked Sendable {
+    var data = Data()
+}
+
 private func runOnce(
     _ binary: URL,
     _ arguments: [String],
@@ -313,11 +523,31 @@ private final class CLIChild {
 
     private func readLine(timeout: TimeInterval) throws -> Data {
         let deadline = Date().addingTimeInterval(timeout)
+        let fd = output.fileDescriptor
+        var scratch = [UInt8](repeating: 0, count: 4096)
         while !buffer.contains(10) {
-            if Date() > deadline { throw CLIFailure("timed out waiting for awake mcp") }
-            let chunk = output.availableData
-            if chunk.isEmpty { throw CLIFailure("awake mcp closed stdout") }
-            buffer.append(chunk)
+            let remaining = deadline.timeIntervalSinceNow
+            if remaining <= 0 { throw CLIFailure("timed out waiting for awake mcp") }
+            var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let millis = max(1, Int32(min(remaining * 1000, 60_000)))
+            let ready = poll(&pfd, 1, millis)
+            if ready == 0 {
+                throw CLIFailure("timed out waiting for awake mcp")
+            }
+            if ready < 0 {
+                if errno == EINTR { continue }
+                throw CLIFailure("poll failed on awake mcp stdout")
+            }
+            let n = scratch.withUnsafeMutableBytes { raw -> Int in
+                guard let base = raw.baseAddress else { return -1 }
+                return read(fd, base, raw.count)
+            }
+            if n == 0 { throw CLIFailure("awake mcp closed stdout") }
+            if n < 0 {
+                if errno == EINTR { continue }
+                throw CLIFailure("read failed on awake mcp stdout")
+            }
+            buffer.append(scratch, count: n)
         }
         guard let newline = buffer.firstIndex(of: 10) else {
             throw CLIFailure("missing newline")

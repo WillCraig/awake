@@ -4,6 +4,8 @@ __pycache__/
 .build/
 .swiftpm/
 *.xcodeproj
+!UITests/AwakeUITests.xcodeproj
+!UITests/AwakeUITests.xcodeproj/**
 xcuserdata/
 DerivedData/
 .cache/

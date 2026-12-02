@@ -72,24 +72,78 @@ enum AgentClient: String, CaseIterable {
     }
 }
 
-func defaultMCPCommand() -> String {
-    let bundled = "/Applications/Awake.app/Contents/MacOS/awake"
-    if FileManager.default.isExecutableFile(atPath: bundled) {
-        return bundled
+func resolveExecutablePath(
+    argv0: String = CommandLine.arguments[0],
+    currentDirectory: String = FileManager.default.currentDirectoryPath,
+    environment: [String: String] = ProcessInfo.processInfo.environment
+) -> String {
+    if argv0.contains("/") {
+        if argv0.hasPrefix("/") {
+            return URL(fileURLWithPath: argv0).standardizedFileURL.path
+        }
+        return URL(fileURLWithPath: currentDirectory)
+            .appendingPathComponent(argv0)
+            .standardizedFileURL.path
     }
-    return CommandLine.arguments[0]
+    if let pathEnv = environment["PATH"], !pathEnv.isEmpty {
+        for directory in pathEnv.split(separator: ":") {
+            let candidate = URL(fileURLWithPath: String(directory))
+                .appendingPathComponent(argv0)
+                .standardizedFileURL.path
+            if FileManager.default.isExecutableFile(atPath: candidate) {
+                return candidate
+            }
+        }
+    }
+    return Bundle.main.executableURL?.path ?? argv0
 }
 
-func loadBundledSkill() throws -> String {
-    let executable = URL(fileURLWithPath: CommandLine.arguments[0])
-    let resource = executable
-        .deletingLastPathComponent()
-        .deletingLastPathComponent()
-        .appendingPathComponent("Resources/skills/awake/SKILL.md")
-    let candidates = [
-        resource,
-        URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("skills/awake/SKILL.md"),
-    ]
+private func isInsideAppBundle(_ path: String) -> Bool {
+    path.contains(".app/Contents/MacOS/")
+}
+
+func defaultMCPCommand(
+    argv0: String = CommandLine.arguments[0],
+    currentDirectory: String = FileManager.default.currentDirectoryPath,
+    environment: [String: String] = ProcessInfo.processInfo.environment,
+    applicationsBinary: String = "/Applications/Awake.app/Contents/MacOS/awake",
+    isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
+) -> String {
+    let raw = resolveExecutablePath(argv0: argv0, currentDirectory: currentDirectory, environment: environment)
+    if isInsideAppBundle(raw), isExecutable(raw) {
+        return raw
+    }
+    if let resolved = canonicalPath(raw), isInsideAppBundle(resolved), isExecutable(resolved) {
+        return resolved
+    }
+    if isExecutable(applicationsBinary) {
+        return applicationsBinary
+    }
+    if let resolved = canonicalPath(raw), isExecutable(resolved) {
+        return resolved
+    }
+    return raw
+}
+
+func loadBundledSkill(
+    argv0: String = CommandLine.arguments[0],
+    currentDirectory: String = FileManager.default.currentDirectoryPath,
+    environment: [String: String] = ProcessInfo.processInfo.environment,
+    applicationsSkillPath: String = "/Applications/Awake.app/Contents/Resources/skills/awake/SKILL.md"
+) throws -> String {
+    let raw = resolveExecutablePath(argv0: argv0, currentDirectory: currentDirectory, environment: environment)
+    var executableURLs = [URL(fileURLWithPath: raw)]
+    if let resolved = canonicalPath(raw), resolved != raw {
+        executableURLs.append(URL(fileURLWithPath: resolved))
+    }
+    var candidates = executableURLs.map { executable in
+        executable
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Resources/skills/awake/SKILL.md")
+    }
+    candidates.append(URL(fileURLWithPath: currentDirectory).appendingPathComponent("skills/awake/SKILL.md"))
+    candidates.append(URL(fileURLWithPath: applicationsSkillPath))
     for url in candidates {
         if let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty {
             return text

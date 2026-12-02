@@ -179,6 +179,9 @@ public func awakeTransactOrKickstart(_ request: Data, socketPath: String) throws
     do {
         return try awakeTransact(request, socketPath: socketPath)
     } catch let failure as AwakeFailure where failure.code == "daemon_unavailable" {
+        guard shouldKickstartSocket(socketPath) else {
+            throw failure
+        }
         guard shouldKickstartDaemon(makeLaunchAgentController().currentStatus()) else {
             throw failure
         }

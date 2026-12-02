@@ -89,15 +89,25 @@ private func responseLine(for line: Data) async throws -> Data? {
             serverInfo: .init(name: "awake", version: Policy.productVersion),
             instructions: "Hold this Mac awake for a bounded reason, then release the hold. Do not leave a hold behind."
         ))
+    case "ping":
+        return try envelope(id: id, result: EmptyMCPResult())
     case ListTools.name:
         return try envelope(id: id, result: ListTools.Result(tools: awakeMCPTools()))
     case CallTool.name:
-        let decoded = try JSONDecoder().decode(CallTool.Parameters.self, from: JSONSerialization.data(withJSONObject: params ?? [:]))
+        guard let paramsDict = params as? [String: Any],
+              JSONSerialization.isValidJSONObject(paramsDict),
+              let paramsData = try? JSONSerialization.data(withJSONObject: paramsDict),
+              let decoded = try? JSONDecoder().decode(CallTool.Parameters.self, from: paramsData)
+        else {
+            return try errorEnvelope(id: id, code: -32602, message: "invalid tools/call params")
+        }
         return try envelope(id: id, result: await callAwakeTool(decoded))
     default:
-        return try errorEnvelope(id: id, message: "unknown method \(method)")
+        return try errorEnvelope(id: id, code: -32601, message: "unknown method \(method)")
     }
 }
+
+private struct EmptyMCPResult: Encodable {}
 
 private let supportedProtocolVersions: Set<String> = [
     "2025-11-25",
@@ -121,11 +131,11 @@ private func envelope(id: Any, result: some Encodable) throws -> Data {
     ])
 }
 
-private func errorEnvelope(id: Any, message: String) throws -> Data {
+private func errorEnvelope(id: Any, code: Int = -32601, message: String) throws -> Data {
     try JSONSerialization.data(withJSONObject: [
         "jsonrpc": "2.0",
         "id": id,
-        "error": ["code": -32601, "message": message],
+        "error": ["code": code, "message": message],
     ])
 }
 
