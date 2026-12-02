@@ -234,6 +234,10 @@ public final class AwakeServer: @unchecked Sendable {
         case .heartbeat(let id):
             let hold = try engine.heartbeat(id: id)
             return try encodeHold(hold, timeZone: zone)
+        case .setDisplay(let id, let enabled):
+            let hold = try engine.setDisplay(id: id, enabled: enabled)
+            log("hold \(hold.id.uuidString) display \(enabled)")
+            return try encodeHold(hold, timeZone: zone)
         case .status:
             var document = engine.status()
             document.daemon.launchAgent = launchAgentController.currentStatus().rawValue

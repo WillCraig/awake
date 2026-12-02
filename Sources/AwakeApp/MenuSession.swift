@@ -350,12 +350,7 @@ public final class MenuSessionController: @unchecked Sendable {
     }
 
     private func durationKind(seconds: Int, now: AwakeTime) throws -> (kind: SessionKind, ends: Date?) {
-        if seconds <= 0 {
-            throw AwakeFailure.usage("duration must be greater than 0")
-        }
-        if seconds > 24 * 60 * 60 {
-            throw AwakeFailure.usage("duration cannot be longer than 24h; choose Indefinitely")
-        }
+        let seconds = try menuDurationSeconds(seconds)
         let ends = now.wall.addingTimeInterval(TimeInterval(seconds))
         return (.duration(seconds: seconds, until: ends), ends)
     }

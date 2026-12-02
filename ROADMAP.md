@@ -10,9 +10,9 @@ The version string is `0.0.0` (`Policy.productVersion` in `Sources/AwakeCore/Sup
 
 ## Distribution, as it stands
 
-GitHub reports `WillCraig/awake` as a public repository. `WillCraig/homebrew-tap` is still private. No release is published.
+GitHub reports `WillCraig/awake` as a public repository. `WillCraig/homebrew-tap` is still private. No release is published. The Linux port is the separate private repository [WillCraig/awake-linux](https://github.com/WillCraig/awake-linux). It is not this Swift package.
 
-The README, CONTRIBUTING, `docs/RELEASING.md`, `packaging/homebrew/README.md`, and the cask caveats still describe a private install and leave the choice open on [#15](https://github.com/WillCraig/awake/issues/15). The GitHub description still says "private, planning". This roadmap records the split. It does not close #15.
+The README, CONTRIBUTING, `docs/RELEASING.md`, `packaging/homebrew/README.md`, and the cask caveats say the source repo is public, the tap is private, and the cask is a placeholder. They leave the tap choice open on [#15](https://github.com/WillCraig/awake/issues/15). The GitHub description still says "private, planning". This roadmap records the split. It does not close #15.
 
 ## Two ways the Mac stays awake
 
@@ -109,14 +109,14 @@ On restart, the daemon drops a hold whose hard expiry or lease has passed, whose
 
 | Client | Config | Skill copied |
 | --- | --- | --- |
-| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` | No |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` | `~/Library/Application Support/Claude/skills/awake/SKILL.md` |
 | Claude Code | `~/.claude.json` | `~/.claude/skills/awake/SKILL.md` |
-| Cursor | `~/.cursor/mcp.json` | No |
+| Cursor | `~/.cursor/mcp.json` | `~/.cursor/skills/awake/SKILL.md` |
 | Codex | `~/.codex/config.toml` | `~/.codex/skills/awake/SKILL.md` |
 | Hermes | `~/.hermes/config.yaml` | `~/.hermes/skills/awake/SKILL.md` |
 | OpenClaw | `~/.openclaw/openclaw.json` | `~/.openclaw/skills/awake/SKILL.md` |
 
-The configured command is `/Applications/Awake.app/Contents/MacOS/awake` with argument `mcp` when that binary is executable, otherwise the `awake` that is running. The skill text is [skills/awake/SKILL.md](skills/awake/SKILL.md). It tells the agent to prefer the shortest hold, to leave `display` and `detach` false, and that the person at the Mac has the release-all control.
+The configured command is `/Applications/Awake.app/Contents/MacOS/awake` with argument `mcp` when that binary is executable, otherwise the `awake` that is running. The skill text is [skills/awake/SKILL.md](skills/awake/SKILL.md). `awake setup` copies it for every client in the table. Cursor reads `~/.cursor/skills/awake/SKILL.md`. Claude's help center still installs a Desktop skill by uploading a zip; setup copies the file beside the Desktop config and does not upload it. The skill tells the agent to prefer the shortest hold, to leave `display` and `detach` false, and that the person at the Mac has the release-all control.
 
 If the daemon is down and a LaunchAgent is already approved, the client kickstarts `gui/$UID/com.willcraig.awake.daemon`. The MCP server does not call `register()`.
 
@@ -192,12 +192,12 @@ Done when `pmset -g assertions` shows `PreventUserIdleSystemSleep` owned by `awa
 
 ### 6. Docs match the two repositories
 
-[#15](https://github.com/WillCraig/awake/issues/15) is still open. [#30](https://github.com/WillCraig/awake/pull/30) marked `docs/PLAN.md` historical and put the lid-close limit in the README. The remaining decision is Will's:
+[#15](https://github.com/WillCraig/awake/issues/15) is still open. [#30](https://github.com/WillCraig/awake/pull/30) marked `docs/PLAN.md` historical and put the lid-close limit in the README. The README now says the source repo is public, links this file, and still says the tap is private and the cask is a placeholder. It also says what this Mac app does and what the private Linux repository does. The GitHub description still says "private, planning". Changing that setting is not part of the tap decision, and this file does not change it. The remaining decision is Will's:
 
 - Public tap and a published release, so a colleague installs with two brew commands.
 - Private tap, token install, and a named pilot list.
 
-Record the choice in the README. Until then the README should at least stop saying `WillCraig/awake` is private, and should keep saying the tap is private and the cask is a placeholder. Update the GitHub description off "private, planning". Link this roadmap from the README in that same docs change. This file is not that decision.
+Record the choice in the README. This file is not that decision.
 
 ### 7. A colleague, from the README alone
 
@@ -230,10 +230,6 @@ A later default: an MCP `indefinite` hold requires a lease (60 seconds unless th
 ### The menu says when Indefinitely has been up for 12 hours
 
 An indefinite menu session has no `hardExpiresAt` and no warning. After 12 hours the header gains a line. The session continues until End Session or Quit.
-
-### Skills for Cursor and Claude Desktop
-
-`awake setup` writes their MCP config and does not copy [skills/awake/SKILL.md](skills/awake/SKILL.md). Copy the skill when each client has a directory this repo is willing to own. Until then the README table stays the contract.
 
 ### A notification when a hold starts or ends
 

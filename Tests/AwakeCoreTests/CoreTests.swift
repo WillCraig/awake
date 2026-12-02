@@ -452,6 +452,68 @@ private func clock(at wall: Date, monotonic: TimeInterval = 1_000) -> ManualCloc
     #expect(backend.userActivityAssertionID == nil)
 }
 
+@Test func userActivityBadArgumentIsForgottenAndOtherReleaseErrorsAreNot() {
+    #expect(classifyUserActivityEnd(listed: true, releaseCode: 0) == .forget)
+    #expect(classifyUserActivityEnd(listed: false, releaseCode: 0xe00002c2) == .forget)
+    #expect(classifyUserActivityEnd(listed: true, releaseCode: 0xe00002c2) == .forget)
+    #expect(
+        classifyUserActivityEnd(listed: true, releaseCode: 0xe00002c1)
+            == .fail("release user activity returned 0xe00002c1")
+    )
+}
+
+@Test func endUserActivityStillThrowsWhenTheReleaseErrorIsNotStale() throws {
+    let backend = InMemoryPowerAssertionBackend()
+    try backend.declareUserActivity()
+    let kept = try #require(backend.userActivityAssertionID)
+    backend.userActivityReleaseCode = 0xe00002c1
+    let error = #expect(throws: AssertionBackendError.self) {
+        try backend.endUserActivity()
+    }
+    #expect(error?.message == "release user activity returned 0xe00002c1")
+    #expect(backend.userActivityHeld)
+    #expect(backend.userActivityAssertionID == kept)
+}
+
+/// Issue #32: powerd can still list a user-activity ID that `IOPMAssertionRelease`
+/// rejects with `kIOReturnBadArgument` (`0xe00002c2`). Forgetting that ID must
+/// not fail the hold that is already keeping the system awake.
+@Test func noDisplayCreateSucceedsWhenListedUserActivityReleaseIsBadArgument() throws {
+    let backend = InMemoryPowerAssertionBackend()
+    let manual = clock(at: date(2026, 11, 29, 1, 26))
+    let engine = try makeEngine(backend: backend, clock: manual)
+    let peer = PeerCredential(uid: 1, pid: 4, processPath: "/bin/awake", processStart: "1.000000")
+    let overnight = try engine.create(
+        CreateCommand(owner: "cli", reason: "Overnight coding agents", mode: .duration(seconds: 12 * 3600)),
+        peer: peer
+    )
+    _ = try engine.create(
+        CreateCommand(owner: "cli", reason: "panel", display: true, mode: .duration(seconds: 30)),
+        peer: peer
+    )
+    let activityID = try #require(backend.userActivityAssertionID)
+    #expect(backend.isHeld(id: activityID))
+    backend.userActivityReleaseCode = 0xe00002c2
+
+    manual.advance(31)
+    _ = try engine.tick()
+
+    let created = try engine.create(
+        CreateCommand(owner: "cli", reason: "Lineament Grok T3", display: false, mode: .duration(seconds: 12 * 3600)),
+        peer: peer
+    )
+    #expect(created.hold.reason == "Lineament Grok T3")
+    #expect(created.warnings.isEmpty)
+    #expect(!backend.userActivityHeld)
+    #expect(backend.userActivityAssertionID == nil)
+    let after = engine.status()
+    #expect(after.holds.map(\.id).contains(overnight.hold.id))
+    #expect(after.assertions.preventUserIdleSystemSleep.active)
+    #expect(after.effective.keepingSystemAwake)
+    #expect(!after.effective.keepingDisplayAwake)
+    #expect(after.holds.map(\.reason).sorted() == ["Lineament Grok T3", "Overnight coding agents"])
+}
+
 /// Issue #32: `IOPMAssertionDeclareUserActivity` is a one-shot. powerd releases
 /// that ID on its own timer and then returns `kIOReturnBadArgument` (`0xe00002c2`).
 /// The daemon still remembered it, so the next `awake on --no-display` failed

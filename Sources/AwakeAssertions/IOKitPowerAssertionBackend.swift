@@ -92,13 +92,19 @@ public final class IOKitPowerAssertionBackend: PowerAssertionBackend, @unchecked
         lock.unlock()
         guard held else { return }
         // DeclareUserActivity's ID is a one-shot. powerd releases it on its own
-        // timer and then answers kIOReturnBadArgument. The system and display
-        // slots already forget an ID powerd no longer lists; this one has to
-        // as well, or the next `awake on` fails even with --no-display.
+        // timer and then answers kIOReturnBadArgument. CopyProperties can still
+        // return a dictionary for that dead ID, so BadArgument itself means the
+        // ID is gone. Forgetting it is what lets the next `awake on` succeed.
         if propertiesListed(assertionID) {
             let result = IOPMAssertionRelease(assertionID)
-            if result != kIOReturnSuccess, propertiesListed(assertionID) {
-                throw AssertionBackendError("release user activity returned \(hex(result))")
+            let code = UInt32(bitPattern: result)
+            switch classifyUserActivityEnd(listed: true, releaseCode: code) {
+            case .forget:
+                break
+            case .fail(let message):
+                if propertiesListed(assertionID) {
+                    throw AssertionBackendError(message)
+                }
             }
         }
         lock.lock()
