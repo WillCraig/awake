@@ -235,7 +235,7 @@ final class AwakeMenuUITests: XCTestCase {
 
     private func launchAwakeApp(resetPreferences: Bool) -> XCUIApplication {
         let app = XCUIApplication(url: appURL)
-        var args = [
+        var args: [String] = [
             "--socket", socketPath,
             "--state-dir", stateDir.path,
             "--defaults-suite", defaultsSuite,
