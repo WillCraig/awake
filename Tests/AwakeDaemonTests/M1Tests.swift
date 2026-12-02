@@ -211,14 +211,28 @@ import Glibc
     let data = try Data(contentsOf: url)
     let decoded = try PropertyListSerialization.propertyList(from: data, options: [], format: nil)
     let root = try #require(decoded as? [String: Any])
+    #expect(root["Label"] as? String == LaunchAgentContract.label)
     #expect(root["BundleProgram"] as? String == "Contents/MacOS/awake-daemon")
     #expect(root["BundleProgram"] as? String == LaunchAgentContract.program)
+    #expect(root["RunAtLoad"] as? Bool == true)
+    #expect(root["KeepAlive"] as? Bool == true)
+    #expect(root["ThrottleInterval"] as? Int == 10)
+    #expect(root["LimitLoadToSessionType"] as? String == "Aqua")
     if root["ProgramArguments"] != nil {
         let arguments = try #require(root["ProgramArguments"] as? [String])
         for argument in arguments where argument.contains("/") {
             #expect(argument.hasPrefix("/"))
         }
     }
+}
+
+@Test func kickstartOnlyTargetsTheDefaultLaunchAgentSocket() {
+    let defaultSocket = "/tmp/awake-default-\(UUID().uuidString)/awake.sock"
+    let isolatedSocket = "/tmp/awake-isolated-\(UUID().uuidString)/awake.sock"
+
+    #expect(shouldKickstartSocket(defaultSocket, defaultSocketPath: defaultSocket, environment: [:]))
+    #expect(!shouldKickstartSocket(isolatedSocket, defaultSocketPath: defaultSocket, environment: [:]))
+    #expect(!shouldKickstartSocket(defaultSocket, defaultSocketPath: defaultSocket, environment: ["AWAKE_NO_KICKSTART": "1"]))
 }
 
 @Test func testsDoNotRegisterALaunchAgent() throws {
