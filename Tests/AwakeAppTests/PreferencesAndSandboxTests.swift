@@ -167,20 +167,20 @@ private func repoRoot(from filePath: String = #filePath) -> URL {
 
     let activeStatus = engine.status()
     let adopted = try #require(adoptedMenuHold(in: activeStatus.holds))
-    let otherTitles = activeStatus.holds.filter { $0.id != adopted.id }.map { "\($0.owner) · \($0.creatorProcess)" }
+    let otherRows = menuRows(for: activeStatus.holds.filter { $0.id != adopted.id }, now: now, timeZone: zone)
     let activeMenu = sessionMenu(SessionMenuModel(
         session: menuSession(from: adopted),
         now: now,
         timeZone: zone,
         keepDisplayAwake: true,
         runningApps: [],
-        otherHoldTitles: otherTitles
+        otherHolds: otherRows
     ))
     let flatTitles = flattenTitles(activeMenu)
     #expect(flatTitles.contains("Indefinitely"))
     #expect(flatTitles.contains("End Session"))
     #expect(flatTitles.contains("Other holds"))
-    #expect(flatTitles.contains("cli · awake"))
+    #expect(flatTitles.contains { $0.hasPrefix("cli · awake") })
 
     let presentation = presentMenu(activeStatus, now: now, timeZone: zone)
     #expect(presentation.rows.count == 2)
