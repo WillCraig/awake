@@ -60,9 +60,13 @@ import Glibc
         try? FileManager.default.removeItem(at: other)
         try? FileManager.default.removeItem(at: canary)
     }
-    let realCursor = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cursor/mcp.json")
+    let realHome = FileManager.default.homeDirectoryForCurrentUser
+    let realCursor = realHome.appendingPathComponent(".cursor/mcp.json")
+    let realSkill = realHome.appendingPathComponent(".cursor/skills/awake/SKILL.md")
     let realExisted = FileManager.default.fileExists(atPath: realCursor.path)
     let realBefore = realExisted ? try Data(contentsOf: realCursor) : nil
+    let skillExisted = FileManager.default.fileExists(atPath: realSkill.path)
+    let skillBefore = skillExisted ? try Data(contentsOf: realSkill) : nil
 
     let binary = try builtProduct(named: "awake", sourceFile: #filePath)
     var environment = ProcessInfo.processInfo.environment
@@ -74,8 +78,10 @@ import Glibc
     )
     let dryOutput = try dryRun.readToEnd()
     #expect(dryOutput.contains(home.path + "/.cursor/mcp.json"))
-    #expect(!dryOutput.contains(FileManager.default.homeDirectoryForCurrentUser.path + "/.cursor"))
+    #expect(dryOutput.contains(home.path + "/.cursor/skills/awake/SKILL.md"))
+    #expect(!dryOutput.contains(realHome.path + "/.cursor"))
     #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".cursor/mcp.json").path))
+    #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".cursor/skills/awake/SKILL.md").path))
     #expect(dryRun.process.terminationStatus == 0)
 
     environment["HOME"] = other.path
@@ -93,6 +99,10 @@ import Glibc
     #expect(FileManager.default.fileExists(atPath: realCursor.path) == realExisted)
     if let realBefore {
         #expect(try Data(contentsOf: realCursor) == realBefore)
+    }
+    #expect(FileManager.default.fileExists(atPath: realSkill.path) == skillExisted)
+    if let skillBefore {
+        #expect(try Data(contentsOf: realSkill) == skillBefore)
     }
 }
 

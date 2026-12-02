@@ -40,6 +40,8 @@ import Testing
 
     let desktop = resolveTest(home, "Library/Application Support/Claude/claude_desktop_config.json")
     #expect(FileManager.default.fileExists(atPath: desktop.path))
+    #expect(try String(contentsOf: resolveTest(home, ".cursor/skills/awake/SKILL.md"), encoding: .utf8) == "skill body\n")
+    #expect(try String(contentsOf: resolveTest(home, "Library/Application Support/Claude/skills/awake/SKILL.md"), encoding: .utf8) == "skill body\n")
     #expect(FileManager.default.fileExists(atPath: resolveTest(home, ".claude/skills/awake/SKILL.md").path))
     #expect(FileManager.default.fileExists(atPath: resolveTest(home, ".hermes/skills/awake/SKILL.md").path))
     #expect(FileManager.default.fileExists(atPath: resolveTest(home, ".openclaw/skills/awake/SKILL.md").path))
@@ -120,7 +122,56 @@ import Testing
     )
     #expect(report.contains("would write"))
     #expect(report.contains("mcpServers"))
+    #expect(report.contains(resolveTest(home, ".cursor/skills/awake/SKILL.md").path))
     #expect(!FileManager.default.fileExists(atPath: resolveTest(home, ".cursor/mcp.json").path))
+    #expect(!FileManager.default.fileExists(atPath: resolveTest(home, ".cursor/skills/awake/SKILL.md").path))
+}
+
+@Test func setupCopiesCursorAndClaudeDesktopSkills() throws {
+    let home = temporaryHome()
+    defer { remove(home) }
+    let skill = "skill body\n"
+    let report = try runAgentSetup(
+        home: home,
+        clientNames: ["cursor", "claude-desktop"],
+        dryRun: false,
+        uninstall: false,
+        command: "/Applications/Awake.app/Contents/MacOS/awake",
+        skill: skill,
+        probeApplications: false
+    )
+    let cursorSkill = resolveTest(home, ".cursor/skills/awake/SKILL.md")
+    let desktopSkill = resolveTest(home, "Library/Application Support/Claude/skills/awake/SKILL.md")
+    #expect(try String(contentsOf: cursorSkill, encoding: .utf8) == skill)
+    #expect(try String(contentsOf: desktopSkill, encoding: .utf8) == skill)
+    #expect(report.contains("wrote \(cursorSkill.path)"))
+    #expect(report.contains("wrote \(desktopSkill.path)"))
+    #expect(FileManager.default.fileExists(atPath: resolveTest(home, ".cursor/mcp.json").path))
+    #expect(FileManager.default.fileExists(atPath: resolveTest(home, "Library/Application Support/Claude/claude_desktop_config.json").path))
+
+    let again = try runAgentSetup(
+        home: home,
+        clientNames: ["cursor", "claude-desktop"],
+        dryRun: false,
+        uninstall: false,
+        command: "/Applications/Awake.app/Contents/MacOS/awake",
+        skill: skill,
+        probeApplications: false
+    )
+    #expect(again.contains("\(cursorSkill.path)\nunchanged"))
+    #expect(again.contains("\(desktopSkill.path)\nunchanged"))
+
+    _ = try runAgentSetup(
+        home: home,
+        clientNames: ["cursor", "claude-desktop"],
+        dryRun: false,
+        uninstall: true,
+        command: "/Applications/Awake.app/Contents/MacOS/awake",
+        skill: skill,
+        probeApplications: false
+    )
+    #expect(!FileManager.default.fileExists(atPath: cursorSkill.path))
+    #expect(!FileManager.default.fileExists(atPath: desktopSkill.path))
 }
 
 @Test func hermesAndOpenClawKeepNeighborServers() throws {
