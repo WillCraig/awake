@@ -54,9 +54,10 @@ final class AwakeMenuUITests: XCTestCase {
         )
         XCTAssertTrue(app.menuItems["Indefinitely"].exists, "Expected Indefinitely menu item")
         XCTAssertTrue(settingsMenuItem(in: app).exists, "Expected Settings menu item")
-        XCTAssertTrue(app.menuItems["Quit Awake"].exists, "Expected Quit Awake menu item")
+        let quit = app.menuItems["awake.menu.quit"]
+        XCTAssertTrue(quit.exists, "Expected Quit Awake menu item")
 
-        app.menuItems["Quit Awake"].click()
+        quit.click()
         XCTAssertTrue(
             app.wait(for: .notRunning, timeout: 10),
             "Awake should terminate cleanly when Quit Awake is clicked"
@@ -176,7 +177,7 @@ final class AwakeMenuUITests: XCTestCase {
         waitForPredicate("value == 0", on: checkbox, description: "Keep display awake becomes unchecked")
 
         openMenu(in: firstLaunch)
-        let quit = firstLaunch.menuItems["Quit Awake"]
+        let quit = firstLaunch.menuItems["awake.menu.quit"]
         XCTAssertTrue(quit.waitForExistence(timeout: 5))
         quit.click()
         XCTAssertTrue(firstLaunch.wait(for: .notRunning, timeout: 10))
@@ -235,10 +236,13 @@ final class AwakeMenuUITests: XCTestCase {
 
     private func launchAwakeApp(resetPreferences: Bool) -> XCUIApplication {
         let app = XCUIApplication(url: appURL)
-        var args = [
-            "--socket", socketPath,
-            "--state-dir", stateDir.path,
-            "--defaults-suite", defaultsSuite,
+        let socket: String = socketPath
+        let state: String = stateDir.path
+        let suite: String = defaultsSuite
+        var args: [String] = [
+            "--socket", socket,
+            "--state-dir", state,
+            "--defaults-suite", suite,
             "--disable-animations",
             "--uitesting",
         ]
@@ -247,9 +251,9 @@ final class AwakeMenuUITests: XCTestCase {
         }
         app.launchArguments = args
         app.launchEnvironment = [
-            "AWAKE_SOCKET": socketPath,
-            "AWAKE_STATE_DIR": stateDir.path,
-            "AWAKE_DEFAULTS_SUITE": defaultsSuite,
+            "AWAKE_SOCKET": socket,
+            "AWAKE_STATE_DIR": state,
+            "AWAKE_DEFAULTS_SUITE": suite,
             "AWAKE_NO_KICKSTART": "1",
         ]
         app.launch()

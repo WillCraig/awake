@@ -28,6 +28,7 @@
 		A00000020000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A00000020000000000000005 /* AwakeMenuUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AwakeMenuUITests.swift; sourceTree = "<group>"; };
 		A00000020000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A00000020000000000000007 /* AwakeUITests.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AwakeUITests.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -71,6 +72,7 @@
 			children = (
 				A00000020000000000000005 /* AwakeMenuUITests.swift */,
 				A00000020000000000000006 /* Info.plist */,
+				A00000020000000000000007 /* AwakeUITests.entitlements */,
 			);
 			path = AwakeUITests;
 			sourceTree = "<group>";
@@ -270,6 +272,7 @@
 		A000000A0000000000000005 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = AwakeUITests/AwakeUITests.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AwakeUITests/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -287,6 +290,7 @@
 		A000000A0000000000000006 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = AwakeUITests/AwakeUITests.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AwakeUITests/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

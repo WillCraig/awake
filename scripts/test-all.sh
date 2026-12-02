@@ -46,6 +46,7 @@ files = [
     "App/Awake/Library/LaunchAgents/com.willcraig.awake.daemon.plist",
     "UITests/AwakeUITestHost/Info.plist",
     "UITests/AwakeUITests/Info.plist",
+    "UITests/AwakeUITests/AwakeUITests.entitlements",
 ]
 root = pathlib.Path(sys.argv[1])
 for rel in files:

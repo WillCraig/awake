@@ -76,7 +76,7 @@ while [ "$run_index" -le "$repeat" ]; do
     AD_HOC_CODE_SIGNING_ALLOWED=YES \
     DEVELOPMENT_TEAM="" \
     TEST_RUNNER_AWAKE_UI_TEST_APP="$app" \
-    "${extra_xcode_args[@]}"
+    ${extra_xcode_args[@]+"${extra_xcode_args[@]}"}
   run_index=$((run_index + 1))
 done
 
