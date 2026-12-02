@@ -152,13 +152,29 @@ swift build -c release # what the app bundle and cask use
 swift test             # core, CLI, daemon, MCP, and app-model tests
 ```
 
-`swift test` also runs on Linux, against an in-memory power backend; the menu bar and IOKit tests only exist on macOS. The package is plain SwiftPM, so there is no Xcode scheme — build the products named in `Package.swift` (`awake`, `awake-daemon`, `AwakeMenuBar`, `awake-mcp`) directly.
+`swift test` also runs on Linux, against an in-memory power backend; the menu bar and IOKit tests only exist on macOS.
 
-On a Mac, the CI smoke test builds an unsigned `Awake.app` and exercises the CLI, the MCP server, and the menu binary without touching `/Applications` or the login item:
+Run any suite locally with one command:
 
 ```bash
-bash scripts/smoke-hosted-macos.sh
+bash scripts/test-all.sh checks   # static checks (case collisions, runner policy, scripts, plists)
+bash scripts/test-all.sh unit     # core, assertions, app model, preferences, and sandbox tests
+bash scripts/test-all.sh daemon   # daemon socket, persistence, and LaunchAgent guard tests
+bash scripts/test-all.sh cli      # CLI exit codes, commands, and agent setup tests
+bash scripts/test-all.sh mcp      # MCP server stdio end-to-end and edge-case tests
+bash scripts/test-all.sh swift    # full SwiftPM build and test suite
+bash scripts/test-all.sh smoke    # isolated macOS smoke test (safe with /Applications/Awake.app installed)
+bash scripts/test-all.sh ui       # macOS XCUITest suite for the menu bar app (UITests/AwakeUITests.xcodeproj)
+bash scripts/test-all.sh all      # runs checks + swift (plus smoke + ui on macOS)
 ```
+
+For repeated macOS UI test soak runs (e.g. 10/10 flake verification), run:
+
+```bash
+bash scripts/test-ui.sh --repeat 10
+```
+
+On a clean CI Mac, `bash scripts/smoke-hosted-macos.sh` runs with strict global power-assertion checks; on a developer Mac with `/Applications/Awake.app` installed or the LaunchAgent loaded, pass `--isolated` (as `scripts/test-all.sh smoke` does).
 
 CI is [`.github/workflows/ci.yml`](.github/workflows/ci.yml): a portable run on `ubuntu-latest` and a macOS run with the smoke test. Signing, notarization, and the draft release are [docs/RELEASING.md](docs/RELEASING.md) and `.github/workflows/release.yml`, which only runs on a tag push or by hand.
 

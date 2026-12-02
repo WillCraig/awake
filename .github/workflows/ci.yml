@@ -38,6 +38,8 @@ jobs:
           bash -n scripts/ci-power.sh
           bash -n scripts/drop-ci-power-assertions.sh
           bash -n scripts/smoke-hosted-macos.sh
+          bash -n scripts/test-all.sh
+          bash -n scripts/test-ui.sh
           python3 -m py_compile scripts/mcp_smoke.py
       - name: Install Swift
         working-directory: ${{ runner.temp }}
