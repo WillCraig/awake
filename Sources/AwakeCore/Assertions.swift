@@ -31,8 +31,30 @@ public protocol PowerAssertionBackend: Sendable {
     ///
     /// powerd releases that assertion when its timer fires, then answers
     /// `kIOReturnBadArgument` (`0xe00002c2`) for the old ID. Ending an ID powerd
-    /// no longer lists forgets it and returns. It must not fail the caller.
+    /// no longer lists forgets it and returns. A release that itself returns
+    /// `kIOReturnBadArgument` is the same outcome: the ID is gone, even when
+    /// copying its properties still succeeds. It must not fail the caller.
     func endUserActivity() throws
+}
+
+/// `kIOReturnSuccess`.
+private let ioReturnSuccess: UInt32 = 0
+/// `kIOReturnBadArgument`. powerd returns this for an assertion ID it has already released.
+private let ioReturnBadArgument: UInt32 = 0xe00002c2
+
+public enum UserActivityEnd: Equatable, Sendable {
+    case forget
+    case fail(String)
+}
+
+/// Decides whether ending a user-activity assertion failed the caller.
+/// A missing ID, a successful release, and `kIOReturnBadArgument` all forget
+/// the ID. Any other release code is a real failure.
+public func classifyUserActivityEnd(listed: Bool, releaseCode: UInt32) -> UserActivityEnd {
+    if !listed || releaseCode == ioReturnSuccess || releaseCode == ioReturnBadArgument {
+        return .forget
+    }
+    return .fail(String(format: "release user activity returned 0x%08x", releaseCode))
 }
 
 public final class InMemoryPowerAssertionBackend: PowerAssertionBackend, @unchecked Sendable {
@@ -50,6 +72,10 @@ public final class InMemoryPowerAssertionBackend: PowerAssertionBackend, @unchec
     public var timeoutUpdatesStick = true
     public private(set) var userActivityCount = 0
     public private(set) var userActivityHeld = false
+    /// IOReturn from releasing a user-activity ID that `isHeld` still reports.
+    /// `0` releases cleanly. `0xe00002c2` is `kIOReturnBadArgument`, which powerd
+    /// returns after it has already dropped the one-shot.
+    public var userActivityReleaseCode: UInt32 = 0
 
     private struct UserActivity {
         var id: UInt32
@@ -164,9 +190,14 @@ public final class InMemoryPowerAssertionBackend: PowerAssertionBackend, @unchec
         lock.lock()
         defer { lock.unlock() }
         guard userActivityHeld else { return }
-        // Listed or already dropped: the caller asked to end it. powerd may
-        // have released the one-shot, and a second release is
-        // `kIOReturnBadArgument`. Forgetting the ID is success either way.
+        if userActivity?.listed == true {
+            switch classifyUserActivityEnd(listed: true, releaseCode: userActivityReleaseCode) {
+            case .forget:
+                break
+            case .fail(let message):
+                throw AssertionBackendError(message)
+            }
+        }
         userActivity = nil
         userActivityHeld = false
     }
