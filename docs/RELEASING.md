@@ -1,6 +1,6 @@
 # Releasing awake
 
-Whether the repo stays private is pending the distribution decision in [#15](https://github.com/WillCraig/awake/issues/15). This document does not record that decision. `scripts/release.sh` and `.github/workflows/release.yml` build a Developer ID signed, notarized app and attach it to a **draft** GitHub Release. A draft is not published. Nothing in this flow makes the repository public.
+`WillCraig/awake` is a public repository. Whether `WillCraig/homebrew-tap` becomes public is pending [#15](https://github.com/WillCraig/awake/issues/15). This document does not record that decision. `scripts/release.sh` and `.github/workflows/release.yml` build a Developer ID signed, notarized app and attach it to a **draft** GitHub Release. A draft is not published. Nothing in this flow publishes the release or the tap.
 
 The release workflow runs on the self-hosted Mac (`runs-on: [self-hosted, macOS, ARM64]`) for a tag push or a manual run. It is not triggered by `pull_request`. Signing needs the Developer ID keychain on that Mac. Test CI is `.github/workflows/ci.yml` on `ubuntu-latest` and `macos-latest`.
 
