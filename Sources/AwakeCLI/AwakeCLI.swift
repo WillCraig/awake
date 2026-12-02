@@ -104,6 +104,7 @@ struct On: ParsableCommand {
             guard let pid = Int32(exactly: whilePid) else {
                 throw AwakeFailure.usage("pid is out of range")
             }
+            try validateWatchPid(pid)
             mode = .whilePid(pid)
         } else if let whileApp {
             mode = .whileApp(whileApp)
@@ -127,6 +128,7 @@ struct On: ParsableCommand {
                 guard let pid = Int32(exactly: value) else {
                     throw AwakeFailure.usage("pid is out of range")
                 }
+                try validateWatchPid(pid)
                 return pid
             }
         )
