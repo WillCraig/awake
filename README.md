@@ -4,7 +4,7 @@ awake keeps a Mac from idle-sleeping for a named reason, then lets go. A person 
 
 macOS 14 or later, Swift 6. Install by building from source with `swift build -c release`, or from the private Homebrew tap (the checked-in cask is still a placeholder). **Status: in development**, version `0.0.0`. No release is published.
 
-**Closing the lid can still sleep the Mac.** awake does not run `pmset` and does not write `SleepDisabled`. Low battery, the Apple menu Sleep command, and a thermal emergency still sleep the Mac.
+**Closing the lid can still sleep the Mac.** awake does not run `pmset` and does not write `SleepDisabled`. Low battery, the Apple menu Sleep command, and a thermal emergency still sleep the Mac. The menu leaves this as a disabled row titled "Closing the lid can still sleep this Mac", and none of the assertions awake creates survive a closed lid.
 
 ## Features
 
@@ -13,11 +13,12 @@ macOS 14 or later, Swift 6. Install by building from source with `swift build -c
 `AwakeMenuBar` is an accessory app (`LSUIElement`), so there is no Dock icon. The status item is `cup.and.saucer`, filled while a menu session or any daemon hold is live.
 
 - Start a session: **Indefinitely** (⌘I), **Minutes** (5, 10, 15, 30, 45), **Hours** (1, 2, 3, 5, 8), **Other Time/Until** (a For/Until form taking hours and minutes), **While App is Running** (a submenu of the apps running now), and **While File is Downloading…** (⌘F, an open panel).
-- End the current session with **End Session** (⌘E); **Quit Awake** (⌘Q) also ends it.
+- **End Session** (⌘E) releases the session. **Quit Awake** (⌘Q) leaves a daemon-held session running and ends only a local fallback session.
 - A header shows the time left (`45m remaining`) or `Until 18:00`, plus `Display staying on` when the display assertion is held.
-- **Quick Settings → Keep Display Awake** toggles the display assertion for the session. The setting is remembered in `UserDefaults` and repeated as a checkbox in **Settings…** (⌘,).
-- **Other holds** lists daemon holds by owner · process, so a CLI or agent hold is visible in the menu. If the daemon is not running the menu says `awake serve is not running` instead of pretending there are no holds.
-- The session outlives the menu closing: the assertion IDs live in the status item's controller for the life of the process, and a one-second tick recreates any assertion powerd dropped and ends the session on its own deadline.
+- **Quick Settings → Keep Display Awake** toggles the display assertion for the session. The setting is remembered in `UserDefaults` and repeated as a checkbox in **Settings…** (⌘,). Toggling it updates the daemon hold in place instead of restarting the session.
+- **Other holds** lists the daemon holds that are not the menu's own session, by owner · process. If the daemon is not running the menu says `awake serve is not running` instead of pretending there are no holds.
+- A menu session is an **interactive hold on the daemon** (`owner: menu`, reason `menu: 8h`), so it is not clamped to the agent limits: a typed duration may run to 24 hours and **Indefinitely** is uncapped. Quitting Awake leaves that hold up, `awake status` lists it, and `awake off --owner menu` or `awake off --all` releases it. Reopening the menu adopts the hold back into the header.
+- If the daemon cannot be reached, the menu falls back to holding the assertion in its own process for that session, and quitting then ends it. Closing the menu panel never ends anything either way.
 - A disabled row, **Closing the lid can still sleep this Mac**, states the limit where people look for it.
 
 ### Command line
@@ -27,7 +28,7 @@ macOS 14 or later, Swift 6. Install by building from source with `swift build -c
 - `awake on --for 2h`, `--until 18:00`, or `--indefinite`.
 - `awake on --while-pid PID`, `--while-app "Google Chrome"`, or `--while-file PATH --settle 30s`: release the hold when the process exits, the app quits, or the file or folder stops changing.
 - `--display` / `--no-display`, `--owner NAME`, `--hard-max 90m`, `--lease 60s` (heartbeat), and `--watch-pid PID` as an extra liveness check.
-- `awake status` prints a plain summary, or the JSON document with `--json`. `awake off` releases the caller's owner, and `--id`, `--owner`, or `--all` narrows it.
+- `awake status` prints a plain summary, or the JSON document with `--json`. `awake off` releases the caller's owner, and `--id`, `--owner`, or `--all` narrows it. A menu session is a normal daemon hold with owner `menu`, so `awake off --owner menu` or `awake off --all` releases it too.
 - `awake heartbeat --id UUID` renews a lease.
 - `awake serve` runs the daemon in the foreground; `awake install` / `awake uninstall` register or remove the LaunchAgent; `awake mcp` runs the stdio MCP server.
 
@@ -36,7 +37,8 @@ macOS 14 or later, Swift 6. Install by building from source with `swift build -c
 One `awake serve` process (or the LaunchAgent `com.willcraig.awake.daemon`) owns daemon holds and their IOKit assertions.
 
 - Merges holds into at most one `PreventUserIdleSystemSleep` and one `PreventUserIdleDisplaySleep`, with `owner: reason` as the assertion details.
-- Non-interactive holds default to 2 hours and are clamped at 12; a clamped response says so.
+- Non-interactive holds (CLI and MCP) default to 2 hours and are clamped at 12; a clamped response says so. Interactive holds, which today means the menu's own session, skip both limits.
+- Also accepts a `display` change for a live hold over the socket, so the menu can toggle **Keep Display Awake** without recreating the session.
 - Drops a hold when its timer or lease expires, its watched pid exits or is reused, its app quits, or its watched file settles, disappears, or becomes unreadable. A file that vanishes gets a 10-second grace period, and `.crdownload`, `.download`, `.part`, and `.opdownload` count as still downloading.
 - Restores surviving holds from `state.json` after a restart and drops the rest.
 - Refuses `/` and your home directory as watch paths, a directory with more than 200 entries, pid 1, a dead pid, and an app name that is not running or is ambiguous.
@@ -91,9 +93,11 @@ Installing the app does not register a login item by itself. `awake uninstall` r
 
 ### 3. Hold the Mac awake from the menu
 
-Open `AwakeMenuBar` (from `Awake.app`, or `.build/release/AwakeMenuBar` directly). Click the cup icon, then pick **Indefinitely**, a **Minutes** or **Hours** entry, **Other Time/Until**, **While App is Running**, or **While File is Downloading…**. The icon fills and the header shows how long is left. **End Session** stops it; **Quit Awake** does too.
+Open `AwakeMenuBar` (from `Awake.app`, or `.build/release/AwakeMenuBar` directly). Click the cup icon, then pick **Indefinitely**, a **Minutes** or **Hours** entry, **Other Time/Until**, **While App is Running**, or **While File is Downloading…**. The icon fills and the header shows how long is left. **End Session** releases it.
 
-**Keep Display Awake** is on by default; turn it off when only the system needs to stay up.
+**Keep Display Awake** is on by default; turn it off when only the system needs to stay up, and toggle it later from the menu or **Settings…** without losing the session.
+
+The session is a hold on the daemon, so quitting Awake does not release it. `awake status` lists it under owner `menu`, and `awake off --owner menu` (or `--all`) reclaims it. If the daemon is not running the menu holds the assertion itself, and quitting ends that session.
 
 ### 4. Hold the Mac awake from the terminal
 
