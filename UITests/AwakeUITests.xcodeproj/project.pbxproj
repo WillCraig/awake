@@ -270,6 +270,7 @@
 		A000000A0000000000000005 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = AwakeUITests/AwakeUITests.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AwakeUITests/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -287,6 +288,7 @@
 		A000000A0000000000000006 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = AwakeUITests/AwakeUITests.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AwakeUITests/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

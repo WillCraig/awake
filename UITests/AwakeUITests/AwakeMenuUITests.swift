@@ -54,9 +54,9 @@ final class AwakeMenuUITests: XCTestCase {
         )
         XCTAssertTrue(app.menuItems["Indefinitely"].exists, "Expected Indefinitely menu item")
         XCTAssertTrue(settingsMenuItem(in: app).exists, "Expected Settings menu item")
-        XCTAssertTrue(app.menuItems["Quit Awake"].exists, "Expected Quit Awake menu item")
+        XCTAssertTrue(app.menuItems["awake.menu.quit"].exists, "Expected Quit Awake menu item")
 
-        app.menuItems["Quit Awake"].click()
+        app.menuItems["awake.menu.quit"].click()
         XCTAssertTrue(
             app.wait(for: .notRunning, timeout: 10),
             "Awake should terminate cleanly when Quit Awake is clicked"
@@ -176,7 +176,7 @@ final class AwakeMenuUITests: XCTestCase {
         waitForPredicate("value == 0", on: checkbox, description: "Keep display awake becomes unchecked")
 
         openMenu(in: firstLaunch)
-        let quit = firstLaunch.menuItems["Quit Awake"]
+        let quit = firstLaunch.menuItems["awake.menu.quit"]
         XCTAssertTrue(quit.waitForExistence(timeout: 5))
         quit.click()
         XCTAssertTrue(firstLaunch.wait(for: .notRunning, timeout: 10))
