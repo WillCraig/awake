@@ -395,9 +395,13 @@ func renderCreate(_ outcome: CreateOutcome) -> String {
     return lines.joined(separator: "\n") + "\n"
 }
 
+/// Empty human status. This is the daemon's hold list. A menu session is
+/// another process and is not part of this sentence. JSON status is unchanged.
+let statusDaemonListEmpty = "Nothing in the daemon list is holding this Mac awake."
+
 func renderStatus(_ status: StatusDocument, now: Date) -> String {
     if status.holds.isEmpty {
-        return "Nothing is holding this Mac awake.\n"
+        return statusDaemonListEmpty + "\n"
     }
     var lines = [
         status.effective.keepingSystemAwake ? "system awake" : "system can idle-sleep",
