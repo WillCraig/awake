@@ -9,6 +9,12 @@
 # state dir, and defaults suite so it verifies startup with no session and no
 # sleep assertion without touching real user preferences.
 #
+# The daemon opens AwakeMenuBar from this run's bundle with NSWorkspace, so
+# that copy is not a child of this script. The trap tracks every PID the
+# script forks plus any AwakeMenuBar running out of an isolated
+# /tmp/awake-smoke-* bundle, and reaps both. A real installed Awake.app and a
+# user's own AwakeMenuBar match neither and are left alone.
+#
 # Pass --isolated (or set AWAKE_SMOKE_ISOLATED=1) on a developer Mac where
 # /Applications/Awake.app is already installed or the LaunchAgent is loaded.
 set -euo pipefail
@@ -48,6 +54,7 @@ app=
 awake=
 serve_pid=
 menu_pid=
+tracked_pids=
 defaults_suite=
 support=
 support_before=absent
@@ -62,29 +69,112 @@ die() {
   exit 1
 }
 
+track_pid() {
+  [ -n "$1" ] || return 0
+  tracked_pids="$tracked_pids $1"
+}
+
+# True when argv[0] is a product this run could have started: this run's
+# isolated bundle, this checkout's build output, or an orphaned bundle under
+# /tmp/awake-smoke-*. A signal can land after the PID is recycled, so callers
+# re-check this before every kill. A /tmp/awake-smoke-* bundle whose directory
+# still exists belongs to a concurrent run and is not ours to signal, and
+# /Applications/Awake.app or a user's own copy never matches either way.
+pid_is_ours() {
+  local first dir
+  first=$(ps -p "$1" -o command= 2>/dev/null) || return 1
+  first=${first%% *}
+  case "$first" in
+    "$work"/Awake.app/Contents/MacOS/*)
+      return 0
+      ;;
+    "$root"/.build/*/awake*|"$root"/.build/*/AwakeMenuBar)
+      return 0
+      ;;
+    /tmp/awake-smoke-*/Awake.app/Contents/MacOS/*)
+      dir=${first%%/Awake.app/*}
+      [ -d "$dir" ] || return 0
+      ;;
+  esac
+  return 1
+}
+
+# The daemon opens AwakeMenuBar with NSWorkspace, so that copy is not a child of
+# this script and has no recorded PID. Find it by the isolated bundle it runs
+# from: this run's $work, or — when the caller passes "all" — a /tmp/awake-smoke-*
+# bundle whose directory is already gone, which is a stray from an earlier run
+# that exited or was killed before its trap could reap it. A concurrent run's
+# directory still exists, so its menu bar is never touched. That is the set
+# scripts/ci-power.sh also treats as ours.
+menu_stray_pids() {
+  local line pid first dir
+  ps -ax -o pid=,command= | sed 's/^ *//' | while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    pid=${line%% *}
+    first=${line#* }
+    first=${first%% *}
+    case "$pid" in
+      ''|*[!0-9]*) continue ;;
+    esac
+    case "$first" in
+      "$work"/Awake.app/Contents/MacOS/AwakeMenuBar)
+        printf '%s\n' "$pid"
+        ;;
+      /tmp/awake-smoke-*/Awake.app/Contents/MacOS/AwakeMenuBar)
+        if [ "${1:-run}" = "all" ]; then
+          dir=${first%%/Awake.app/*}
+          [ -d "$dir" ] || printf '%s\n' "$pid"
+        fi
+        ;;
+    esac
+  done
+}
+
+# A hold is what makes the daemon open the menu bar, so sweep after each one
+# instead of waiting for the trap. Tracked here, they are already dead when it
+# runs, but they stay listed so the final wait still proves they are gone.
+sweep_menu_strays() {
+  local pid
+  for pid in $(menu_stray_pids); do
+    track_pid "$pid"
+    pid_is_ours "$pid" || continue
+    kill -TERM "$pid" 2>/dev/null
+  done
+}
+
 cleanup() {
-  local status=$?
+  local status=$? pid ours
   trap - EXIT INT TERM
   set +e
   if [ -n "$awake" ] && [ -x "$awake" ] && [ -n "$socket" ]; then
     AWAKE_SOCKET="$socket" AWAKE_STATE_DIR="$state" AWAKE_OWNER=ci AWAKE_NO_KICKSTART=1 \
       "$awake" off --all >/dev/null 2>&1
   fi
-  if [ -n "$serve_pid" ]; then
-    kill -TERM "$serve_pid" 2>/dev/null
-  fi
-  if [ -n "$menu_pid" ]; then
-    kill -TERM "$menu_pid" 2>/dev/null
-  fi
+  # Scan after the last daemon activity, since a hold can open the menu bar.
+  for pid in $(menu_stray_pids all); do
+    track_pid "$pid"
+  done
+  # Re-check argv[0] each time: a recorded PID can be recycled while the trap
+  # waits, and the replacement is not ours to kill.
+  ours=
+  for pid in $tracked_pids; do
+    if pid_is_ours "$pid"; then
+      ours="$ours $pid"
+      kill -TERM "$pid" 2>/dev/null
+    fi
+  done
   sleep 0.3
-  if [ -n "$serve_pid" ]; then
-    kill -KILL "$serve_pid" 2>/dev/null
-    wait_pid_clear "$serve_pid" || status=1
-  fi
-  if [ -n "$menu_pid" ]; then
-    kill -KILL "$menu_pid" 2>/dev/null
-    wait_pid_clear "$menu_pid" || status=1
-  fi
+  for pid in $ours; do
+    pid_is_ours "$pid" || continue
+    kill -KILL "$pid" 2>/dev/null
+  done
+  for pid in $ours; do
+    # A child this shell started stays a zombie until reaped, and kill -0
+    # still succeeds on one, so wait on those before probing the live table.
+    wait "$pid" 2>/dev/null
+    wait_process_gone "$pid" || status=1
+    wait_pid_clear "$pid" || status=1
+  done
   if [ "$isolated" != "1" ]; then
     bash "$root/scripts/drop-ci-power-assertions.sh" || status=1
   fi
@@ -221,6 +311,21 @@ wait_pid_clear() {
   return 1
 }
 
+wait_process_gone() {
+  local pid=$1
+  local i=0
+  while [ "$i" -lt 30 ]; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      return 0
+    fi
+    sleep 0.1
+    i=$((i + 1))
+  done
+  echo "pid $pid survived SIGKILL" >&2
+  ps -p "$pid" -o pid=,command= >&2 || true
+  return 1
+}
+
 require_daemon_pid() {
   local daemon_pid
   daemon_pid=$(cat "$work/daemon.pid")
@@ -237,6 +342,7 @@ start_server() {
   : >"$work/server.err"
   "$bin" "$@" >"$work/server.out" 2>"$work/server.err" &
   serve_pid=$!
+  track_pid "$serve_pid"
   local i=0
   while [ ! -S "$socket" ]; do
     if ! kill -0 "$serve_pid" 2>/dev/null; then
@@ -328,6 +434,7 @@ take_hold() {
   run_text 0 "$awake" off --all >/dev/null
   expect_status false false ""
   wait_pid_clear "$daemon_pid"
+  sweep_menu_strays
 }
 
 run_mcp() {
@@ -338,6 +445,7 @@ run_mcp() {
   local daemon_pid
   daemon_pid=$(require_daemon_pid)
   wait_pid_clear "$daemon_pid"
+  sweep_menu_strays
 }
 
 launch_menu() {
@@ -352,6 +460,7 @@ launch_menu() {
     --uitesting \
     >"$work/menu.out" 2>"$work/menu.err" &
   menu_pid=$!
+  track_pid "$menu_pid"
 
   # Poll process liveness across startup (10 checks x 0.1s = 1s window) rather
   # than blind multi-second sleeps, and confirm it never claims a sleep assertion.
