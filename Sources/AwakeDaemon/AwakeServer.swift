@@ -22,6 +22,8 @@ public final class AwakeServer: @unchecked Sendable {
     private let processes = SystemProcessTable()
     private let peers: any PeerAuthenticating
     private let launchAgentController: any LaunchAgentController
+    private let menuLauncher: any MenuBarLaunching
+    private let executablePath: String
     #if os(macOS)
     private let pidWatch = DispatchPidWatch()
     #endif
@@ -41,11 +43,15 @@ public final class AwakeServer: @unchecked Sendable {
         locations: AwakeLocations,
         backend: (any PowerAssertionBackend)? = nil,
         peers: (any PeerAuthenticating)? = nil,
-        launchAgent: (any LaunchAgentController)? = nil
+        launchAgent: (any LaunchAgentController)? = nil,
+        menuLauncher: (any MenuBarLaunching)? = nil,
+        executablePath: String? = nil
     ) throws {
         self.locations = locations
         self.peers = peers ?? SystemPeerAuthenticator()
         self.launchAgentController = launchAgent ?? UnavailableLaunchAgentController()
+        self.menuLauncher = menuLauncher ?? makeMenuBarLauncher()
+        self.executablePath = executablePath ?? currentDaemonExecutablePath()
         if unixSocketAccepts(locations.socketPath) {
             throw AwakeFailure.usage("awake serve is already running at \(locations.socketPath)")
         }
@@ -224,7 +230,16 @@ public final class AwakeServer: @unchecked Sendable {
         let zone = TimeZone.current
         switch request {
         case .create(let command):
+            let holdsBefore = engine.status().holds.count
             let outcome = try engine.create(command, peer: peer)
+            if let bundle = menuBarBundleToOpen(
+                executablePath: executablePath,
+                holdsBefore: holdsBefore,
+                interactive: outcome.hold.interactive
+            ) {
+                log("opening menu bar \(bundle.path)")
+                menuLauncher.openMenuBar(at: bundle)
+            }
             log("hold \(outcome.hold.id.uuidString) created \(outcome.hold.owner): \(outcome.hold.reason)")
             return try encodeCreate(outcome, timeZone: zone)
         case .release(let selector):

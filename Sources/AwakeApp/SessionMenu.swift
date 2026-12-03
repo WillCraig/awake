@@ -50,7 +50,7 @@ public struct SessionMenuModel: Equatable, Sendable {
     public var timeZone: TimeZone
     public var keepDisplayAwake: Bool
     public var runningApps: [ListedApp]
-    public var otherHoldTitles: [String]
+    public var otherHolds: [MenuRow]
     /// False when the last status poll found no daemon on the socket. The
     /// menu's own session does not need the daemon, but CLI holds do, and a
     /// dead daemon otherwise looks exactly like "no other holds".
@@ -62,7 +62,7 @@ public struct SessionMenuModel: Equatable, Sendable {
         timeZone: TimeZone,
         keepDisplayAwake: Bool,
         runningApps: [ListedApp],
-        otherHoldTitles: [String],
+        otherHolds: [MenuRow],
         daemonRunning: Bool = true
     ) {
         self.session = session
@@ -70,15 +70,31 @@ public struct SessionMenuModel: Equatable, Sendable {
         self.timeZone = timeZone
         self.keepDisplayAwake = keepDisplayAwake
         self.runningApps = runningApps
-        self.otherHoldTitles = otherHoldTitles
+        self.otherHolds = otherHolds
         self.daemonRunning = daemonRunning
     }
+}
+
+/// Daemon request for a menu command, if that command talks to `awake serve`.
+/// End Session is absent: it only ends the menu process's assertions.
+public func menuDaemonRequest(for commandID: String) -> ClientRequest? {
+    if commandID == "turn-all-off" {
+        return .release(.all)
+    }
+    let prefix = "hold."
+    guard commandID.hasPrefix(prefix) else { return nil }
+    let raw = String(commandID.dropFirst(prefix.count))
+    guard let id = UUID(uuidString: raw) else { return nil }
+    return .release(.id(id))
 }
 
 public func sessionMenu(_ model: SessionMenuModel) -> [SessionMenuEntry] {
     var entries: [SessionMenuEntry] = []
     if let session = model.session {
         entries.append(.header(sessionStatusTitle(session, now: model.now, timeZone: model.timeZone)))
+        if let line = indefiniteLongSessionLine(session, now: model.now) {
+            entries.append(.header(line))
+        }
         if session.display {
             entries.append(.header(MenuCopy.display))
         }
@@ -87,6 +103,7 @@ public func sessionMenu(_ model: SessionMenuModel) -> [SessionMenuEntry] {
             title: "End Session",
             shortcut: SessionMenuShortcut(key: "e", command: true)
         )))
+        entries.append(turnAllOffEntry())
     } else {
         entries.append(.header("Start New Session:"))
         entries.append(.command(SessionMenuCommand(
@@ -118,11 +135,17 @@ public func sessionMenu(_ model: SessionMenuModel) -> [SessionMenuEntry] {
         title: "Quit Awake",
         shortcut: SessionMenuShortcut(key: "q", command: true)
     )))
-    if !model.otherHoldTitles.isEmpty {
+    if !model.otherHolds.isEmpty {
         entries.append(.separator)
         entries.append(.header("Other holds"))
-        for (index, title) in model.otherHoldTitles.enumerated() {
-            entries.append(.command(SessionMenuCommand(id: "hold.\(index)", title: title, enabled: false)))
+        if model.session == nil {
+            entries.append(turnAllOffEntry())
+        }
+        for row in model.otherHolds {
+            entries.append(.command(SessionMenuCommand(
+                id: "hold.\(row.id.uuidString)",
+                title: otherHoldLine(row)
+            )))
         }
     }
     if !model.daemonRunning {
@@ -138,6 +161,10 @@ public func sessionMenuIconIsActive(session: MenuSession?, otherHoldCount: Int) 
 
 public func menuBarSymbol(active: Bool) -> String {
     active ? "cup.and.saucer.fill" : "cup.and.saucer"
+}
+
+private func turnAllOffEntry() -> SessionMenuEntry {
+    .command(SessionMenuCommand(id: "turn-all-off", title: MenuCopy.turnAllOff))
 }
 
 private let minuteEntries: [SessionMenuEntry] = [5, 10, 15, 30, 45].map { minutes in

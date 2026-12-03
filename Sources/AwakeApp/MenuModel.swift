@@ -38,6 +38,15 @@ public enum MenuCopy {
     public static let display = "Display staying on"
     public static let turnAllOff = "Turn all off"
     public static let daemonDown = "awake serve is not running"
+
+    public static func indefiniteUpFor(hours: Int) -> String {
+        "Indefinitely has been up for \(hours) hours"
+    }
+}
+
+/// One Other-holds row: owner, creator process, reason, and `menuEnd`.
+public func otherHoldLine(_ row: MenuRow) -> String {
+    "\(row.title) — \(row.reason) — \(row.end)"
 }
 
 public enum MenuStart: Equatable, Sendable {
@@ -58,8 +67,8 @@ public func daemonRunning(afterPollError error: Error?) -> Bool {
     return failure.code != "daemon_unavailable"
 }
 
-public func presentMenu(_ status: StatusDocument, now: Date, timeZone: TimeZone) -> MenuPresentation {
-    let rows = status.holds.map { hold in
+public func menuRows(for holds: [Hold], now: Date, timeZone: TimeZone) -> [MenuRow] {
+    holds.map { hold in
         MenuRow(
             id: hold.id,
             title: "\(hold.owner) · \(hold.creatorProcess)",
@@ -67,6 +76,10 @@ public func presentMenu(_ status: StatusDocument, now: Date, timeZone: TimeZone)
             end: menuEnd(hold, now: now, timeZone: timeZone)
         )
     }
+}
+
+public func presentMenu(_ status: StatusDocument, now: Date, timeZone: TimeZone) -> MenuPresentation {
+    let rows = menuRows(for: status.holds, now: now, timeZone: timeZone)
     let tooltip: String?
     if rows.count == 1, let row = rows.first {
         tooltip = "\(status.holds[0].owner) — \(row.reason) — \(row.end)"

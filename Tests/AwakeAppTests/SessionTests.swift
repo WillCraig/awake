@@ -251,7 +251,7 @@ private func displayRecord(_ backend: InMemoryPowerAssertionBackend) -> InMemory
             ListedApp(bundleIdentifier: "com.example.Blank", localizedName: "  "),
             ListedApp(bundleIdentifier: nil, localizedName: "Notes"),
         ],
-        otherHoldTitles: []
+        otherHolds: []
     )
     let menu = sessionMenu(model)
     #expect(topTitles(menu) == [
@@ -294,30 +294,107 @@ private func displayRecord(_ backend: InMemoryPowerAssertionBackend) -> InMemory
     #expect(menuBarSymbol(active: true) == "cup.and.saucer.fill")
 }
 
+@Test func indefiniteSessionSaysWhenItHasBeenUpForTwelveHours() throws {
+    let started = date(2, 0)
+    let session = MenuSession(
+        kind: .indefinite,
+        startedAt: started,
+        endsAt: nil,
+        display: true,
+        phase: .active
+    )
+    let justShort = started.addingTimeInterval(TimeInterval(Policy.absoluteMaxSeconds) - 1)
+    let early = sessionMenu(menuModel(session: session, now: justShort))
+    #expect(topTitles(early).first == "Indefinitely")
+    #expect(indefiniteLongSessionLine(session, now: justShort) == nil)
+    #expect(!topTitles(early).contains { $0.hasPrefix("Indefinitely has been up") })
+
+    let atTwelve = started.addingTimeInterval(TimeInterval(Policy.absoluteMaxSeconds))
+    let due = sessionMenu(menuModel(session: session, now: atTwelve))
+    #expect(Array(topTitles(due).prefix(4)) == [
+        "Indefinitely",
+        "Indefinitely has been up for 12 hours",
+        "Display staying on",
+        "End Session",
+    ])
+    #expect(command(due, id: "end") != nil)
+    #expect(indefiniteLongSessionLine(session, now: atTwelve) == "Indefinitely has been up for 12 hours")
+
+    let later = started.addingTimeInterval(TimeInterval(13 * 60 * 60))
+    #expect(indefiniteLongSessionLine(session, now: later) == "Indefinitely has been up for 13 hours")
+    var displayOff = session
+    displayOff.display = false
+    let quiet = topTitles(sessionMenu(menuModel(session: displayOff, now: later)))
+    #expect(quiet.contains("Indefinitely has been up for 13 hours"))
+    #expect(!quiet.contains("Display staying on"))
+
+    let beforeStart = started.addingTimeInterval(-60)
+    #expect(indefiniteLongSessionLine(session, now: beforeStart) == nil)
+
+    let day = started.addingTimeInterval(TimeInterval(24 * 60 * 60))
+    let timed = MenuSession(
+        kind: .duration(seconds: 24 * 60 * 60, until: day),
+        startedAt: started,
+        endsAt: day,
+        display: false,
+        phase: .active
+    )
+    #expect(indefiniteLongSessionLine(timed, now: atTwelve) == nil)
+    let watching = MenuSession(
+        kind: .whileApp(bundleId: nil, name: "Safari"),
+        startedAt: started,
+        endsAt: nil,
+        display: false,
+        phase: .active
+    )
+    #expect(indefiniteLongSessionLine(watching, now: later) == nil)
+}
+
+@Test func indefiniteSessionKeepsRunningAfterTwelveHours() throws {
+    let backend = InMemoryPowerAssertionBackend()
+    let manual = clock(at: date(2, 0))
+    let controller = MenuSessionController(backend: backend, clock: manual)
+    try controller.start(.indefinite)
+    manual.advance(TimeInterval(Policy.absoluteMaxSeconds))
+    #expect(try controller.tick(appRunning: true, file: nil) == nil)
+    let session = try #require(controller.session)
+    #expect(session.kind == .indefinite)
+    #expect(indefiniteLongSessionLine(session, now: manual.time.wall) == "Indefinitely has been up for 12 hours")
+    #expect(controller.systemAssertionID != nil)
+}
+
 @Test func activeSessionReplacesTheStartList() throws {
     let backend = InMemoryPowerAssertionBackend()
     let manual = clock(at: date(14, 0))
     let controller = MenuSessionController(backend: backend, clock: manual)
     try controller.start(.minutes(90))
     let session = try #require(controller.session)
+    let holdID = UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!
+    let row = MenuRow(id: holdID, title: "cursor · awake-mcp", reason: "running UI tests", end: "1h 12m")
     let model = SessionMenuModel(
         session: session,
         now: manual.time.wall,
         timeZone: zone,
         keepDisplayAwake: true,
         runningApps: [],
-        otherHoldTitles: ["cursor · awake-mcp"]
+        otherHolds: [row]
     )
     let menu = sessionMenu(model)
     #expect(topTitles(menu).first == "1h 30m remaining")
     #expect(topTitles(menu).contains("Display staying on"))
     #expect(command(menu, id: "end")?.title == "End Session")
     #expect(command(menu, id: "end")?.shortcut == SessionMenuShortcut(key: "e", command: true))
+    #expect(menuDaemonRequest(for: "end") == nil)
+    #expect(command(menu, id: "turn-all-off")?.title == MenuCopy.turnAllOff)
+    #expect(menuDaemonRequest(for: "turn-all-off") == .release(.all))
+    #expect(topTitles(menu).filter { $0 == MenuCopy.turnAllOff }.count == 1)
     #expect(command(menu, id: "indefinite") == nil)
     #expect(!topTitles(menu).contains("Start New Session:"))
     #expect(topTitles(menu).contains("Other holds"))
-    #expect(command(menu, id: "hold.0")?.title == "cursor · awake-mcp")
-    #expect(command(menu, id: "hold.0")?.enabled == false)
+    let holdCommand = try #require(command(menu, id: "hold.\(holdID.uuidString)"))
+    #expect(holdCommand.title == "cursor · awake-mcp — running UI tests — 1h 12m")
+    #expect(holdCommand.enabled)
+    #expect(menuDaemonRequest(for: holdCommand.id) == .release(.id(holdID)))
     #expect(sessionMenuIconIsActive(session: session, otherHoldCount: 0))
     #expect(sessionMenuIconIsActive(session: nil, otherHoldCount: 1))
 }
@@ -329,7 +406,7 @@ private func displayRecord(_ backend: InMemoryPowerAssertionBackend) -> InMemory
         timeZone: zone,
         keepDisplayAwake: false,
         runningApps: [],
-        otherHoldTitles: []
+        otherHolds: []
     )
     let menu = sessionMenu(model)
     #expect(submenuTitles(menu, "While App is Running") == ["No apps are running"])
@@ -345,7 +422,7 @@ private func displayRecord(_ backend: InMemoryPowerAssertionBackend) -> InMemory
         timeZone: zone,
         keepDisplayAwake: false,
         runningApps: [],
-        otherHoldTitles: [],
+        otherHolds: [],
         daemonRunning: false
     )
     #expect(topTitles(sessionMenu(down)).contains("awake serve is not running"))
@@ -356,10 +433,67 @@ private func displayRecord(_ backend: InMemoryPowerAssertionBackend) -> InMemory
         timeZone: zone,
         keepDisplayAwake: false,
         runningApps: [],
-        otherHoldTitles: []
+        otherHolds: []
     )
     #expect(up.daemonRunning)
     #expect(!topTitles(sessionMenu(up)).contains("awake serve is not running"))
+}
+
+@Test func daemonHoldsShowReasonEndAndAPerHoldRelease() throws {
+    let holdID = UUID(uuidString: "BBBBBBBB-CCCC-DDDD-EEEE-FFFFFFFFFFFF")!
+    let model = SessionMenuModel(
+        session: nil,
+        now: date(14, 0),
+        timeZone: zone,
+        keepDisplayAwake: false,
+        runningApps: [],
+        otherHolds: [
+            MenuRow(id: holdID, title: "cli · awake", reason: "rendering", end: "until 18:00"),
+        ]
+    )
+    let menu = sessionMenu(model)
+    #expect(topTitles(menu).contains("Other holds"))
+    #expect(command(menu, id: "turn-all-off")?.title == "Turn all off")
+    #expect(topTitles(menu).filter { $0 == "Turn all off" }.count == 1)
+    let row = try #require(command(menu, id: "hold.\(holdID.uuidString)"))
+    #expect(row.title == "cli · awake — rendering — until 18:00")
+    #expect(row.enabled)
+    #expect(menuDaemonRequest(for: row.id) == .release(.id(holdID)))
+    #expect(menuDaemonRequest(for: "hold.not-a-uuid") == nil)
+}
+
+@Test func turnAllOffStaysWithTheSessionWhenTheDaemonIsDown() throws {
+    let backend = InMemoryPowerAssertionBackend()
+    let manual = clock(at: date(14, 0))
+    let controller = MenuSessionController(backend: backend, clock: manual)
+    try controller.start(.indefinite)
+    let session = try #require(controller.session)
+    let down = SessionMenuModel(
+        session: session,
+        now: manual.time.wall,
+        timeZone: zone,
+        keepDisplayAwake: false,
+        runningApps: [],
+        otherHolds: [],
+        daemonRunning: false
+    )
+    let menu = sessionMenu(down)
+    #expect(command(menu, id: "end")?.title == "End Session")
+    #expect(command(menu, id: "turn-all-off")?.enabled == true)
+    #expect(topTitles(menu).contains("awake serve is not running"))
+    #expect(!topTitles(menu).contains("Other holds"))
+}
+
+@Test func idleMenuHasNoTurnAllOff() {
+    let model = SessionMenuModel(
+        session: nil,
+        now: date(14, 0),
+        timeZone: zone,
+        keepDisplayAwake: false,
+        runningApps: [],
+        otherHolds: []
+    )
+    #expect(command(sessionMenu(model), id: "turn-all-off") == nil)
 }
 
 @Test func onlyAnUnavailableDaemonCountsAsDown() {
@@ -429,6 +563,17 @@ private final class SelectiveBackend: PowerAssertionBackend, @unchecked Sendable
     func endUserActivity() throws {
         try inner.endUserActivity()
     }
+}
+
+private func menuModel(session: MenuSession, now: Date, display: Bool = true) -> SessionMenuModel {
+    SessionMenuModel(
+        session: session,
+        now: now,
+        timeZone: zone,
+        keepDisplayAwake: display,
+        runningApps: [],
+        otherHolds: []
+    )
 }
 
 private func topTitles(_ entries: [SessionMenuEntry]) -> [String] {
