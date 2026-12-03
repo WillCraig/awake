@@ -38,6 +38,10 @@ public enum MenuCopy {
     public static let display = "Display staying on"
     public static let turnAllOff = "Turn all off"
     public static let daemonDown = "awake serve is not running"
+
+    public static func indefiniteUpFor(hours: Int) -> String {
+        "Indefinitely has been up for \(hours) hours"
+    }
 }
 
 /// One Other-holds row: owner, creator process, reason, and `menuEnd`.

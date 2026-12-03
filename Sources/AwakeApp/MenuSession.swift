@@ -448,6 +448,16 @@ public final class MenuSessionController: @unchecked Sendable {
     }
 }
 
+/// A second menu header once an indefinite session has been up for 12 hours.
+/// The session keeps running. End Session and Quit are still how it stops.
+public func indefiniteLongSessionLine(_ session: MenuSession, now: Date) -> String? {
+    guard case .indefinite = session.kind else { return nil }
+    let elapsed = now.timeIntervalSince(session.startedAt)
+    guard elapsed >= TimeInterval(Policy.absoluteMaxSeconds) else { return nil }
+    let hours = Int(elapsed / 3600)
+    return MenuCopy.indefiniteUpFor(hours: hours)
+}
+
 public func sessionStatusTitle(_ session: MenuSession, now: Date, timeZone: TimeZone) -> String {
     switch session.kind {
     case .indefinite:

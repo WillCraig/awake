@@ -92,6 +92,9 @@ public func sessionMenu(_ model: SessionMenuModel) -> [SessionMenuEntry] {
     var entries: [SessionMenuEntry] = []
     if let session = model.session {
         entries.append(.header(sessionStatusTitle(session, now: model.now, timeZone: model.timeZone)))
+        if let line = indefiniteLongSessionLine(session, now: model.now) {
+            entries.append(.header(line))
+        }
         if session.display {
             entries.append(.header(MenuCopy.display))
         }
