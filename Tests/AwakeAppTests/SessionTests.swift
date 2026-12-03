@@ -572,7 +572,7 @@ private func menuModel(session: MenuSession, now: Date, display: Bool = true) ->
         timeZone: zone,
         keepDisplayAwake: display,
         runningApps: [],
-        otherHoldTitles: []
+        otherHolds: []
     )
 }
 
