@@ -24,6 +24,7 @@ public func childEnvironment(
     environment.removeValue(forKey: "AWAKE_OWNER")
     environment["AWAKE_STATE_DIR"] = locations.directory.path
     environment["AWAKE_SOCKET"] = locations.socketPath
+    environment["AWAKE_NO_KICKSTART"] = "1"
     return environment
 }
 

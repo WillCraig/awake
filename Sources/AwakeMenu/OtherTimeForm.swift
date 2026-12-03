@@ -22,6 +22,10 @@ final class OtherTimeForm: NSView {
         mode.setLabel("Until", forSegment: 1)
         mode.selectedSegment = 0
         mode.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        mode.setAccessibilityIdentifier("awake.otherTime.mode")
+        hoursField.setAccessibilityIdentifier("awake.otherTime.hours")
+        minutesField.setAccessibilityIdentifier("awake.otherTime.minutes")
+        continueButton.setAccessibilityIdentifier("awake.otherTime.continue")
 
         for field in [hoursField, minutesField] {
             field.stringValue = "0"

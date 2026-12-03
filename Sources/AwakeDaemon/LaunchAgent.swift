@@ -44,6 +44,22 @@ public func shouldKickstartDaemon(_ status: LaunchAgentState) -> Bool {
     status == .enabled
 }
 
+/// Only kickstart the LaunchAgent when the caller is targeting the default
+/// LaunchAgent socket and has not disabled kickstart via `AWAKE_NO_KICKSTART=1`.
+/// Isolated test or smoke sockets cannot be brought up by the installed agent.
+public func shouldKickstartSocket(
+    _ socketPath: String,
+    defaultSocketPath: String = defaultSupportDirectory().appendingPathComponent("awake.sock").path,
+    environment: [String: String] = ProcessInfo.processInfo.environment
+) -> Bool {
+    if environment["AWAKE_NO_KICKSTART"] == "1" {
+        return false
+    }
+    let target = realpathWatchPath(socketPath)
+    let standard = realpathWatchPath(defaultSocketPath)
+    return target == standard
+}
+
 public protocol DaemonKickstarting: Sendable {
     func kickstart() throws
 }

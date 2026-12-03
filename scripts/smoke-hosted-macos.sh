@@ -5,8 +5,12 @@
 # The EXIT trap also runs `awake off --all`, kills the processes this script
 # started, and refuses to finish while pmset still lists one of them.
 # This does not call `awake install`, does not load the LaunchAgent, and does
-# not click the menu bar. AwakeMenuBar is launched only long enough to see
-# that a process with no session does not take a sleep assertion.
+# not click the menu bar. AwakeMenuBar is launched with an isolated socket,
+# state dir, and defaults suite so it verifies startup with no session and no
+# sleep assertion without touching real user preferences.
+#
+# Pass --isolated (or set AWAKE_SMOKE_ISOLATED=1) on a developer Mac where
+# /Applications/Awake.app is already installed or the LaunchAgent is loaded.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,6 +21,25 @@ if [ "$(uname -s)" != "Darwin" ]; then
   exit 1
 fi
 
+isolated=${AWAKE_SMOKE_ISOLATED:-0}
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --isolated)
+      isolated=1
+      ;;
+    -h|--help)
+      echo "usage: smoke-hosted-macos.sh [--isolated]"
+      exit 0
+      ;;
+    *)
+      echo "unknown argument: $1" >&2
+      echo "usage: smoke-hosted-macos.sh [--isolated]" >&2
+      exit 1
+      ;;
+  esac
+  shift
+done
+
 hold_for=45s
 work=
 state=
@@ -25,13 +48,14 @@ app=
 awake=
 serve_pid=
 menu_pid=
+defaults_suite=
 support=
 support_before=absent
 cursor_mcp=
 cursor_before=absent
 prefs=
-prefs_existed=0
-prefs_backup=
+prefs_before=absent
+agent_loaded_before=0
 
 die() {
   printf '%s\n' "$*" >&2
@@ -43,7 +67,7 @@ cleanup() {
   trap - EXIT INT TERM
   set +e
   if [ -n "$awake" ] && [ -x "$awake" ] && [ -n "$socket" ]; then
-    AWAKE_SOCKET="$socket" AWAKE_STATE_DIR="$state" AWAKE_OWNER=ci \
+    AWAKE_SOCKET="$socket" AWAKE_STATE_DIR="$state" AWAKE_OWNER=ci AWAKE_NO_KICKSTART=1 \
       "$awake" off --all >/dev/null 2>&1
   fi
   if [ -n "$serve_pid" ]; then
@@ -55,11 +79,18 @@ cleanup() {
   sleep 0.3
   if [ -n "$serve_pid" ]; then
     kill -KILL "$serve_pid" 2>/dev/null
+    wait_pid_clear "$serve_pid" || status=1
   fi
   if [ -n "$menu_pid" ]; then
     kill -KILL "$menu_pid" 2>/dev/null
+    wait_pid_clear "$menu_pid" || status=1
   fi
-  bash "$root/scripts/drop-ci-power-assertions.sh" || status=1
+  if [ "$isolated" != "1" ]; then
+    bash "$root/scripts/drop-ci-power-assertions.sh" || status=1
+  fi
+  if [ -n "$defaults_suite" ]; then
+    defaults delete "$defaults_suite" >/dev/null 2>&1 || true
+  fi
   case "$support" in
     */Library/Application\ Support/awake)
       if [ "$support_before" = "absent" ] && [ -d "$support" ]; then
@@ -67,12 +98,6 @@ cleanup() {
       fi
       ;;
   esac
-  if [ "$prefs_existed" -eq 1 ] && [ -n "$prefs_backup" ] && [ -f "$prefs_backup" ]; then
-    cp "$prefs_backup" "$prefs" 2>/dev/null
-    rm -f "$prefs_backup"
-  elif [ "$prefs_existed" -eq 0 ] && [ -n "$prefs" ]; then
-    rm -f "$prefs"
-  fi
   case "$work" in
     /tmp/awake-smoke-*)
       rm -rf "$work"
@@ -318,26 +343,32 @@ run_mcp() {
 launch_menu() {
   : >"$work/menu.out"
   : >"$work/menu.err"
-  "$app/Contents/MacOS/AwakeMenuBar" >"$work/menu.out" 2>"$work/menu.err" &
+  "$app/Contents/MacOS/AwakeMenuBar" \
+    --socket "$socket" \
+    --state-dir "$state" \
+    --defaults-suite "$defaults_suite" \
+    --reset-preferences \
+    --disable-animations \
+    --uitesting \
+    >"$work/menu.out" 2>"$work/menu.err" &
   menu_pid=$!
-  sleep 1
-  if ! kill -0 "$menu_pid" 2>/dev/null; then
-    echo "AwakeMenuBar exited immediately" >&2
-    cat "$work/menu.out" >&2 || true
-    cat "$work/menu.err" >&2 || true
-    wait "$menu_pid" 2>/dev/null || true
-    menu_pid=
-    exit 1
-  fi
-  sleep 1
-  if ! kill -0 "$menu_pid" 2>/dev/null; then
-    echo "AwakeMenuBar exited during startup" >&2
-    cat "$work/menu.out" >&2 || true
-    cat "$work/menu.err" >&2 || true
-    wait "$menu_pid" 2>/dev/null || true
-    menu_pid=
-    exit 1
-  fi
+
+  # Poll process liveness across startup (10 checks x 0.1s = 1s window) rather
+  # than blind multi-second sleeps, and confirm it never claims a sleep assertion.
+  local i=0
+  while [ "$i" -lt 10 ]; do
+    if ! kill -0 "$menu_pid" 2>/dev/null; then
+      echo "AwakeMenuBar exited during startup (check $i)" >&2
+      cat "$work/menu.out" >&2 || true
+      cat "$work/menu.err" >&2 || true
+      wait "$menu_pid" 2>/dev/null || true
+      menu_pid=
+      exit 1
+    fi
+    sleep 0.1
+    i=$((i + 1))
+  done
+
   local block
   block=$(pid_assertion_text "$menu_pid" || true)
   if printf '%s\n' "$block" | grep -E 'PreventUserIdleSystemSleep|PreventUserIdleDisplaySleep|PreventSystemSleep' >/dev/null; then
@@ -345,9 +376,9 @@ launch_menu() {
     printf '%s\n' "$block" >&2
     exit 1
   fi
-  echo "AwakeMenuBar stayed up for 2s with no session. The status item was not clicked."
+  echo "AwakeMenuBar stayed up cleanly with isolated state and no session."
   kill -TERM "$menu_pid" 2>/dev/null || true
-  local i=0
+  i=0
   while kill -0 "$menu_pid" 2>/dev/null; do
     i=$((i + 1))
     if [ "$i" -gt 30 ]; then
@@ -396,14 +427,22 @@ assert_unchanged() {
 
 command -v python3 >/dev/null || die "python3 is required"
 command -v swift >/dev/null || die "swift is required"
+
 if agent_loaded; then
-  die "com.willcraig.awake.daemon is already loaded. Refusing to smoke-test on top of it."
+  agent_loaded_before=1
+  if [ "$isolated" != "1" ]; then
+    die "com.willcraig.awake.daemon is already loaded. Re-run with --isolated on a developer Mac."
+  fi
 fi
-if [ -x /Applications/Awake.app/Contents/MacOS/awake ]; then
-  die "/Applications/Awake.app is already installed. Refusing to smoke-test against it."
+if [ "$isolated" != "1" ] && [ -x /Applications/Awake.app/Contents/MacOS/awake ]; then
+  die "/Applications/Awake.app is already installed. Re-run with --isolated on a developer Mac."
 fi
 
-bash "$root/scripts/drop-ci-power-assertions.sh" --check
+if [ "$isolated" != "1" ]; then
+  bash "$root/scripts/drop-ci-power-assertions.sh" --check
+else
+  echo "running in --isolated local mode (existing install / LaunchAgent will not be touched)"
+fi
 
 real_home=$(python3 -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')
 support="$real_home/Library/Application Support/awake"
@@ -411,20 +450,19 @@ cursor_mcp="$real_home/.cursor/mcp.json"
 prefs="$real_home/Library/Preferences/com.willcraig.awake.plist"
 support_before=$(support_marker)
 cursor_before=$(snapshot "$cursor_mcp")
-if [ -f "$prefs" ]; then
-  prefs_existed=1
-  prefs_backup=$(mktemp /tmp/awake-smoke-prefs-XXXXXX)
-  cp "$prefs" "$prefs_backup"
-fi
+prefs_before=$(snapshot "$prefs")
 
 work=$(mktemp -d /tmp/awake-smoke-XXXXXX)
 state="$work/state"
 socket="$state/awake.sock"
 app="$work/Awake.app"
+defaults_suite="com.willcraig.awake.smoke.$(basename "$work" | tr -cd 'A-Za-z0-9')"
 mkdir -p "$state" "$work/home"
 export AWAKE_STATE_DIR="$state"
 export AWAKE_SOCKET="$socket"
 export AWAKE_OWNER=ci
+export AWAKE_NO_KICKSTART=1
+export AWAKE_DEFAULTS_SUITE="$defaults_suite"
 
 # sun_path is 104 bytes. Keep the socket path well under that.
 if [ "${#socket}" -gt 100 ]; then
@@ -465,7 +503,7 @@ if [ -e "$setup_home/.cursor/mcp.json" ]; then
 fi
 case "$setup_out" in
   *"$awake"*) ;;
-  *) die "setup dry-run did not use the bundled awake binary" ;;
+  *) die "setup dry-run did not use the bundled awake binary: $setup_out" ;;
 esac
 
 echo "awake serve"
@@ -489,7 +527,8 @@ if [ "$now_support" != "$support_before" ]; then
   die "Application Support state changed ($support_before -> $now_support)"
 fi
 assert_unchanged "Cursor mcp.json" "$cursor_mcp" "$cursor_before"
-if agent_loaded; then
+assert_unchanged "UserDefaults plist" "$prefs" "$prefs_before"
+if [ "$agent_loaded_before" -eq 0 ] && agent_loaded; then
   die "smoke loaded com.willcraig.awake.daemon"
 fi
 

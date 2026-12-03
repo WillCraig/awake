@@ -63,8 +63,10 @@ enum AwakeMenuMain {
 @MainActor
 final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static let shared = AwakeMenuDelegate()
-    static let displayDefaultsKey = "keepDisplayAwake"
+    static let displayDefaultsKey = MenuPreferences.keepDisplayAwakeKey
 
+    private let launchOptions: MenuLaunchOptions
+    private let preferences: MenuPreferences
     private let controller: MenuSessionController
     private let prober = WatchedFileProber()
     private let socketPath: String
@@ -81,11 +83,19 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var settingsCheckbox: NSButton?
 
     private override init() {
-        let stored = UserDefaults.standard.object(forKey: Self.displayDefaultsKey) as? Bool
+        let environment = ProcessInfo.processInfo.environment
+        launchOptions = MenuLaunchOptions.parse(
+            arguments: Array(CommandLine.arguments.dropFirst()),
+            environment: environment
+        )
+        preferences = MenuPreferences(suiteName: launchOptions.defaultsSuite)
+        if launchOptions.resetPreferences {
+            preferences.reset()
+        }
         controller = MenuSessionController(
             backend: IOKitPowerAssertionBackend(),
             clock: SystemClock(),
-            keepDisplayAwake: stored ?? true,
+            keepDisplayAwake: preferences.keepDisplayAwake,
             keepAlive: ProcessSessionKeepAlive(),
             log: { level, message in
                 switch level {
@@ -96,20 +106,27 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         )
-        socketPath = resolveLocations(socketFlag: nil, environment: ProcessInfo.processInfo.environment).socketPath
+        socketPath = launchOptions.resolvedLocations(environment: environment).socketPath
         super.init()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMainMenu()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.button?.setAccessibilityIdentifier("awake.statusItem")
         let menu = NSMenu()
         menu.delegate = self
         menu.autoenablesItems = false
         item.menu = menu
         statusItem = item
         applyIcon()
-        timer = Timer.scheduledTimer(timeInterval: 1, target: self, selector: #selector(pulse), userInfo: nil, repeats: true)
+        timer = Timer.scheduledTimer(
+            timeInterval: launchOptions.pollInterval,
+            target: self,
+            selector: #selector(pulse),
+            userInfo: nil,
+            repeats: true
+        )
         pollOtherHolds()
     }
 
@@ -123,6 +140,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         menuOpen = true
         rebuild(menu)
+        pollOtherHolds()
     }
 
     func menuDidClose(_ menu: NSMenu) {
@@ -172,7 +190,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         pulses += 1
-        if pulses % 2 == 0 {
+        if pulses % launchOptions.pollEveryPulses == 0 {
             pollOtherHolds()
         }
     }
@@ -274,7 +292,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             daemonHold = try transport().setDisplay(id: hold.id, enabled: enabled)
         }
         try controller.setKeepDisplayAwake(enabled)
-        UserDefaults.standard.set(controller.keepDisplayAwake, forKey: Self.displayDefaultsKey)
+        preferences.keepDisplayAwake = controller.keepDisplayAwake
         settingsCheckbox?.state = controller.keepDisplayAwake ? .on : .off
     }
 
@@ -318,6 +336,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         checkbox.frame = NSRect(x: 20, y: 108, width: 340, height: 24)
         checkbox.state = controller.keepDisplayAwake ? .on : .off
+        checkbox.setAccessibilityIdentifier("awake.settings.keepDisplayAwake")
         let note = NSTextField(wrappingLabelWithString: "A session holds a power assertion until you end it, the timer runs out, or the app or download you picked finishes. Closing the lid can still sleep this Mac.")
         note.frame = NSRect(x: 18, y: 16, width: 344, height: 84)
         content.addSubview(checkbox)
@@ -330,6 +349,10 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             defer: false
         )
         window.title = "Settings"
+        window.setAccessibilityIdentifier("awake.settings.window")
+        if launchOptions.disableAnimations {
+            window.animationBehavior = .none
+        }
         window.contentView = content
         window.isReleasedWhenClosed = false
         return window
@@ -385,6 +408,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return item
         case .command(let command):
             let item = NSMenuItem(title: command.title, action: #selector(runCommand(_:)), keyEquivalent: command.shortcut?.key ?? "")
+            item.identifier = NSUserInterfaceItemIdentifier("awake.menu.\(command.id)")
             item.target = self
             item.isEnabled = command.enabled
             item.state = command.checked ? .on : .off
@@ -555,7 +579,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             if let hold = daemonHold, controller.session == nil, hold.display != controller.keepDisplayAwake {
                 try? controller.setKeepDisplayAwake(hold.display)
-                UserDefaults.standard.set(controller.keepDisplayAwake, forKey: Self.displayDefaultsKey)
+                preferences.keepDisplayAwake = controller.keepDisplayAwake
                 settingsCheckbox?.state = controller.keepDisplayAwake ? .on : .off
             }
             let sessionID = daemonHold?.id

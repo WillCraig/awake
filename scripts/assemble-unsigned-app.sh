@@ -35,9 +35,36 @@ cp "$root/App/Awake/Library/LaunchAgents/com.willcraig.awake.daemon.plist" \
 cp "$root/skills/awake/SKILL.md" "$app/Contents/Resources/skills/awake/SKILL.md"
 
 plutil -lint "$app/Contents/Info.plist" >/dev/null
+plutil -lint "$app/Contents/Library/LaunchAgents/com.willcraig.awake.daemon.plist" >/dev/null
+plutil -lint "$root/packaging/Awake.entitlements" >/dev/null
+
 executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
 if [ "$executable" != "AwakeMenuBar" ]; then
   echo "CFBundleExecutable is $executable" >&2
+  exit 1
+fi
+bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")
+if [ "$bundle_id" != "com.willcraig.awake" ]; then
+  echo "CFBundleIdentifier is $bundle_id" >&2
+  exit 1
+fi
+info_ver=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleInfoDictionaryVersion' "$app/Contents/Info.plist")
+if [ "$info_ver" != "6.0" ]; then
+  echo "CFBundleInfoDictionaryVersion is $info_ver" >&2
+  exit 1
+fi
+lsui=$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$app/Contents/Info.plist")
+if [ "$lsui" != "true" ]; then
+  echo "LSUIElement is $lsui" >&2
+  exit 1
+fi
+app_nap=$(/usr/libexec/PlistBuddy -c 'Print :NSAppSleepDisabled' "$app/Contents/Info.plist")
+if [ "$app_nap" != "true" ]; then
+  echo "NSAppSleepDisabled is $app_nap" >&2
+  exit 1
+fi
+if /usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$root/packaging/Awake.entitlements" >/dev/null 2>&1; then
+  echo "packaging/Awake.entitlements must not enable com.apple.security.app-sandbox" >&2
   exit 1
 fi
 label=$(/usr/libexec/PlistBuddy -c 'Print :Label' "$app/Contents/Library/LaunchAgents/com.willcraig.awake.daemon.plist")
@@ -48,6 +75,10 @@ fi
 program=$(/usr/libexec/PlistBuddy -c 'Print :BundleProgram' "$app/Contents/Library/LaunchAgents/com.willcraig.awake.daemon.plist")
 if [ "$program" != "Contents/MacOS/awake-daemon" ]; then
   echo "LaunchAgent BundleProgram is $program" >&2
+  exit 1
+fi
+if [ ! -x "$app/$program" ]; then
+  echo "LaunchAgent BundleProgram target is missing or not executable: $app/$program" >&2
   exit 1
 fi
 cmp -s "$root/skills/awake/SKILL.md" "$app/Contents/Resources/skills/awake/SKILL.md"

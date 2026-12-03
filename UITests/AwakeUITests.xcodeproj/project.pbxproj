@@ -1,0 +1,341 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A00000010000000000000001 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000020000000000000003 /* main.swift */; };
+		A00000010000000000000002 /* AwakeMenuUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000020000000000000005 /* AwakeMenuUITests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A00000080000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A00000070000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A00000060000000000000001;
+			remoteInfo = AwakeUITestHost;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		A00000020000000000000001 /* AwakeUITestHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AwakeUITestHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00000020000000000000002 /* AwakeUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AwakeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00000020000000000000003 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		A00000020000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A00000020000000000000005 /* AwakeMenuUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AwakeMenuUITests.swift; sourceTree = "<group>"; };
+		A00000020000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A00000020000000000000007 /* AwakeUITests.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AwakeUITests.entitlements; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A00000030000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A00000030000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A00000040000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				A00000040000000000000002 /* AwakeUITestHost */,
+				A00000040000000000000003 /* AwakeUITests */,
+				A00000040000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A00000040000000000000002 /* AwakeUITestHost */ = {
+			isa = PBXGroup;
+			children = (
+				A00000020000000000000003 /* main.swift */,
+				A00000020000000000000004 /* Info.plist */,
+			);
+			path = AwakeUITestHost;
+			sourceTree = "<group>";
+		};
+		A00000040000000000000003 /* AwakeUITests */ = {
+			isa = PBXGroup;
+			children = (
+				A00000020000000000000005 /* AwakeMenuUITests.swift */,
+				A00000020000000000000006 /* Info.plist */,
+				A00000020000000000000007 /* AwakeUITests.entitlements */,
+			);
+			path = AwakeUITests;
+			sourceTree = "<group>";
+		};
+		A00000040000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A00000020000000000000001 /* AwakeUITestHost.app */,
+				A00000020000000000000002 /* AwakeUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A00000060000000000000001 /* AwakeUITestHost */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A000000B0000000000000002 /* Build configuration list for PBXNativeTarget "AwakeUITestHost" */;
+			buildPhases = (
+				A00000050000000000000001 /* Sources */,
+				A00000030000000000000001 /* Frameworks */,
+				A00000090000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AwakeUITestHost;
+			productName = AwakeUITestHost;
+			productReference = A00000020000000000000001 /* AwakeUITestHost.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A00000060000000000000002 /* AwakeUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A000000B0000000000000003 /* Build configuration list for PBXNativeTarget "AwakeUITests" */;
+			buildPhases = (
+				A00000050000000000000002 /* Sources */,
+				A00000030000000000000002 /* Frameworks */,
+				A00000090000000000000002 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A00000080000000000000002 /* PBXTargetDependency */,
+			);
+			name = AwakeUITests;
+			productName = AwakeUITests;
+			productReference = A00000020000000000000002 /* AwakeUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A00000070000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					A00000060000000000000002 = {
+						TestTargetID = A00000060000000000000001;
+					};
+				};
+			};
+			buildConfigurationList = A000000B0000000000000001 /* Build configuration list for PBXProject "AwakeUITests" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+			);
+			mainGroup = A00000040000000000000001;
+			productRefGroup = A00000040000000000000004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A00000060000000000000001 /* AwakeUITestHost */,
+				A00000060000000000000002 /* AwakeUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A00000090000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A00000090000000000000002 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A00000050000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A00000010000000000000001 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A00000050000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A00000010000000000000002 /* AwakeMenuUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A00000080000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A00000060000000000000001 /* AwakeUITestHost */;
+			targetProxy = A00000080000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		A000000A0000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				AD_HOC_CODE_SIGNING_ALLOWED = YES;
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A000000A0000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				AD_HOC_CODE_SIGNING_ALLOWED = YES;
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = NO;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A000000A0000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AwakeUITestHost/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.willcraig.awake.uitest-host;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		A000000A0000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AwakeUITestHost/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.willcraig.awake.uitest-host;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		A000000A0000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = AwakeUITests/AwakeUITests.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AwakeUITests/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.willcraig.awake.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = AwakeUITestHost;
+				USES_XCTRUNNER = YES;
+			};
+			name = Debug;
+		};
+		A000000A0000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = AwakeUITests/AwakeUITests.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AwakeUITests/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.willcraig.awake.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = AwakeUITestHost;
+				USES_XCTRUNNER = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A000000B0000000000000001 /* Build configuration list for PBXProject "AwakeUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A000000A0000000000000001 /* Debug */,
+				A000000A0000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A000000B0000000000000002 /* Build configuration list for PBXNativeTarget "AwakeUITestHost" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A000000A0000000000000003 /* Debug */,
+				A000000A0000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A000000B0000000000000003 /* Build configuration list for PBXNativeTarget "AwakeUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A000000A0000000000000005 /* Debug */,
+				A000000A0000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A00000070000000000000001 /* Project object */;
+}

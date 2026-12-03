@@ -320,6 +320,84 @@ import Testing
     #expect(!report.contains(".hermes/config.yaml"))
 }
 
+@Test func defaultMCPCommandPrefersInvokingAppBundleOverApplications() {
+    let freshlyBuilt = "/tmp/build/Awake.app/Contents/MacOS/awake"
+    let installed = "/Applications/Awake.app/Contents/MacOS/awake"
+    let chosen = defaultMCPCommand(
+        argv0: freshlyBuilt,
+        currentDirectory: "/tmp",
+        environment: [:],
+        applicationsBinary: installed,
+        isExecutable: { $0 == freshlyBuilt || $0 == installed }
+    )
+    #expect(chosen == freshlyBuilt)
+
+    let devBinary = "/tmp/repo/.build/debug/awake"
+    let fallbackToInstalled = defaultMCPCommand(
+        argv0: devBinary,
+        currentDirectory: "/tmp",
+        environment: [:],
+        applicationsBinary: installed,
+        isExecutable: { $0 == devBinary || $0 == installed }
+    )
+    #expect(fallbackToInstalled == installed)
+
+    let devOnly = defaultMCPCommand(
+        argv0: devBinary,
+        currentDirectory: "/tmp",
+        environment: [:],
+        applicationsBinary: installed,
+        isExecutable: { $0 == devBinary }
+    )
+    #expect(devOnly == devBinary)
+}
+
+@Test func setupResolvesSymlinkedBundleAndBundledSkill() throws {
+    let root = temporaryHome()
+    defer { remove(root) }
+    let app = root.appendingPathComponent("Fresh/Awake.app", isDirectory: true)
+    let macOS = app.appendingPathComponent("Contents/MacOS", isDirectory: true)
+    let skillDir = app.appendingPathComponent("Contents/Resources/skills/awake", isDirectory: true)
+    let binDir = root.appendingPathComponent("bin", isDirectory: true)
+    try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: skillDir, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: binDir, withIntermediateDirectories: true)
+
+    let bundledBinary = macOS.appendingPathComponent("awake")
+    try Data("#!/bin/sh\nexit 0\n".utf8).write(to: bundledBinary)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bundledBinary.path)
+
+    let skillText = "# bundled skill\n"
+    try Data(skillText.utf8).write(to: skillDir.appendingPathComponent("SKILL.md"))
+
+    let symlink = binDir.appendingPathComponent("awake")
+    try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: bundledBinary)
+
+    let commandFromSymlink = defaultMCPCommand(
+        argv0: symlink.path,
+        currentDirectory: "/tmp",
+        environment: [:],
+        applicationsBinary: "/Applications/Awake.app/Contents/MacOS/awake"
+    )
+    #expect(commandFromSymlink.hasSuffix("/Fresh/Awake.app/Contents/MacOS/awake"))
+
+    let commandFromPath = defaultMCPCommand(
+        argv0: "awake",
+        currentDirectory: "/tmp",
+        environment: ["PATH": binDir.path],
+        applicationsBinary: "/Applications/Awake.app/Contents/MacOS/awake"
+    )
+    #expect(commandFromPath.hasSuffix("/Fresh/Awake.app/Contents/MacOS/awake"))
+
+    let loadedSkill = try loadBundledSkill(
+        argv0: "awake",
+        currentDirectory: "/tmp",
+        environment: ["PATH": binDir.path],
+        applicationsSkillPath: root.appendingPathComponent("nonexistent/SKILL.md").path
+    )
+    #expect(loadedSkill == skillText)
+}
+
 private func temporaryHome() -> URL {
     FileManager.default.temporaryDirectory.appendingPathComponent("awake-home-\(UUID().uuidString)", isDirectory: true)
 }
