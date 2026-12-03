@@ -33,6 +33,33 @@ import Testing
     #expect(try Awake.parseAsRoot(["uninstall"]) is Uninstall)
 }
 
+@Test func emptyStatusNamesTheDaemonList() throws {
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let status = StatusDocument(
+        ok: true,
+        version: 1,
+        daemon: DaemonIdentity(pid: 1, version: "0.0.0", startedAt: now, socketPath: "/tmp/awake.sock"),
+        assertions: AssertionReport(
+            preventUserIdleSystemSleep: AssertionFace(active: false, id: nil),
+            preventUserIdleDisplaySleep: AssertionFace(active: false, id: nil)
+        ),
+        effective: EffectiveStatus(
+            keepingSystemAwake: false,
+            keepingDisplayAwake: false,
+            holdCount: 0,
+            earliestHardExpiry: nil
+        ),
+        holds: []
+    )
+    #expect(renderStatus(status, now: now) == "Nothing in the daemon list is holding this Mac awake.\n")
+    let data = try encodeStatus(status, timeZone: TimeZone(secondsFromGMT: 0)!)
+    let text = String(decoding: data, as: UTF8.self)
+    #expect(!text.contains("daemon list"))
+    let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect((object["holds"] as? [Any])?.isEmpty == true)
+    #expect(object["ok"] as? Bool == true)
+}
+
 @Test func locationsFollowTheEnvironment() {
     let home = URL(fileURLWithPath: "/Users/will")
     let fromEnv = resolveLocations(

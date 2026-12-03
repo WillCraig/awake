@@ -72,7 +72,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var daemonHold: Hold?
     private var statusItem: NSStatusItem?
     private var timer: Timer?
-    private var otherHolds: [String] = []
+    private var otherHolds: [MenuRow] = []
     private var daemonRunning = true
     private var lastError: String?
     private var menuOpen = false
@@ -182,6 +182,10 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch token.action {
         case .end:
             endVisibleSession()
+        case .turnAllOff:
+            turnAllOff()
+        case .releaseHold(let id):
+            releaseHold(id)
         case .display:
             toggleDisplay()
         case .settings:
@@ -346,7 +350,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             timeZone: .current,
             keepDisplayAwake: controller.keepDisplayAwake,
             runningApps: currentApps(),
-            otherHoldTitles: otherHolds,
+            otherHolds: otherHolds,
             daemonRunning: daemonRunning
         )
         for entry in sessionMenu(model) {
@@ -408,6 +412,8 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch command.id {
         case "end":
             return MenuToken(.end)
+        case "turn-all-off":
+            return MenuToken(.turnAllOff)
         case "display":
             return MenuToken(.display)
         case "settings":
@@ -422,7 +428,56 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let request = command.request {
                 return MenuToken(.start(request))
             }
+            if let daemonRequest = menuDaemonRequest(for: command.id), case .release(.id(let id)) = daemonRequest {
+                return MenuToken(.releaseHold(id))
+            }
             return MenuToken(.ignore)
+        }
+    }
+
+    private func turnAllOff() {
+        try? controller.end()
+        daemonHold = nil
+        otherHolds = []
+        lastError = nil
+        dispatch(.release(.all))
+    }
+
+    private func releaseHold(_ id: UUID) {
+        otherHolds.removeAll { $0.id == id }
+        dispatch(.release(.id(id)))
+    }
+
+    private func dispatch(_ request: ClientRequest) {
+        let path = socketPath
+        DispatchQueue.global(qos: .utility).async {
+            let outcome: DaemonRequestOutcome
+            do {
+                _ = try awakeTransact(try encodeRequest(request), socketPath: path)
+                outcome = .ok
+            } catch {
+                outcome = daemonRequestOutcome(error)
+            }
+            Task { @MainActor in
+                AwakeMenuDelegate.shared.finishDaemon(outcome)
+            }
+        }
+    }
+
+    private func finishDaemon(_ outcome: DaemonRequestOutcome) {
+        switch outcome {
+        case .ok:
+            lastError = nil
+        case .daemonDown:
+            daemonRunning = false
+        case .failed(let message):
+            lastError = message
+            NSSound.beep()
+        }
+        applyIcon()
+        pollOtherHolds()
+        if menuOpen, let menu = statusItem?.menu {
+            rebuild(menu)
         }
     }
 
@@ -441,7 +496,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if otherHolds.isEmpty {
             statusItem.button?.toolTip = "Awake"
         } else {
-            statusItem.button?.toolTip = otherHolds.joined(separator: "\n")
+            statusItem.button?.toolTip = otherHolds.map(otherHoldLine).joined(separator: "\n")
         }
     }
 
@@ -483,7 +538,7 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func applyPolled(_ polled: PolledHolds) {
         let previousID = daemonHold?.id
         let previousDisplay = daemonHold?.display
-        let titles: [String]
+        let rows: [MenuRow]
         if let holds = polled.holds {
             if let current = daemonHold {
                 if let updated = holds.first(where: { $0.id == current.id && $0.keepsAssertion }) {
@@ -504,17 +559,17 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 settingsCheckbox?.state = controller.keepDisplayAwake ? .on : .off
             }
             let sessionID = daemonHold?.id
-            titles = holds.filter { $0.id != sessionID }.map { "\($0.owner) · \($0.creatorProcess)" }
+            rows = menuRows(for: holds.filter { $0.id != sessionID }, now: Date(), timeZone: .current)
         } else {
             // A connect failure means the daemon process, and its assertions, are gone.
             // Any other poll error is not a status document, so the session stays put.
             if !polled.daemonRunning {
                 daemonHold = nil
             }
-            titles = []
+            rows = []
         }
-        let changed = titles != otherHolds || polled.daemonRunning != daemonRunning || daemonHold?.id != previousID || daemonHold?.display != previousDisplay
-        otherHolds = titles
+        let changed = rows != otherHolds || polled.daemonRunning != daemonRunning || daemonHold?.id != previousID || daemonHold?.display != previousDisplay
+        otherHolds = rows
         daemonRunning = polled.daemonRunning
         applyIcon()
         if changed, menuOpen, let menu = statusItem?.menu {
@@ -541,9 +596,18 @@ final class AwakeMenuDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
+/// Crosses from the socket queue to the main actor. `Error` is not Sendable.
+private enum DaemonRequestOutcome: Sendable {
+    case ok
+    case daemonDown
+    case failed(String)
+}
+
 private final class MenuToken: NSObject {
     enum Action {
         case end
+        case turnAllOff
+        case releaseHold(UUID)
         case display
         case settings
         case about
@@ -558,6 +622,15 @@ private final class MenuToken: NSObject {
     init(_ action: Action) {
         self.action = action
     }
+}
+
+/// File-level so this calls `daemonRunning(afterPollError:)`. Inside the
+/// menu class that name is the stored flag, and the `AwakeApp` enum hides
+/// the module.
+private func daemonRequestOutcome(_ error: Error) -> DaemonRequestOutcome {
+    guard daemonRunning(afterPollError: error) else { return .daemonDown }
+    let message = (error as? AwakeFailure)?.message ?? error.localizedDescription
+    return .failed(message)
 }
 
 private struct PolledHolds: Sendable {
