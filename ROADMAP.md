@@ -159,7 +159,7 @@ These are the open production issues. They need a human at a Mac, so they are no
 
 [#10](https://github.com/WillCraig/awake/issues/10), then [#11](https://github.com/WillCraig/awake/issues/11). Will creates the Developer ID Application certificate for team `R956U7L6NL` and the `awake-notary` keychain profile. An agent cannot do this.
 
-Then tag `v0.1.0` and leave the GitHub Release as a draft. Fix the version single-sourcing first (Next 3 below); a draft named 0.1.0 that still reports `0.0.0` from `awake --version` is the wrong artifact.
+Then tag `v0.1.0` and leave the GitHub Release as a draft. Fix the version single-sourcing first ([#59](https://github.com/WillCraig/awake/issues/59), Next 2 below); a draft named 0.1.0 that still reports `0.0.0` from `awake --version` is the wrong artifact.
 
 Done when `xcrun stapler validate` passes, `spctl` accepts the app on the release Mac, and the draft contains the dmg, zip, and sha256. The release stays unpublished.
 
@@ -191,16 +191,18 @@ Done when `pmset -g assertions` shows `PreventUserIdleSystemSleep` owned by `awa
 
 ## Next: new work, ranked
 
-Each item is a behavior change not yet in the tree. Order is value divided by risk, highest first.
+Order is value divided by risk, highest first. Each line says why the item is worth doing. Items 2, 5, 6, and 8 are fixes for behavior that is already wrong; the rest are new surface.
 
-1. **`awake doctor`** — one command that checks daemon reachability, LaunchAgent state, socket mode and owner, version agreement, and live `pmset` assertions, and prints a fix per failure. Why: it turns the five manual production checks above and every future bug report into one repeatable command.
-2. **A bounded hold event log and `awake log`** — append create, release, expiry, clamp, and degraded transitions to a capped `events.jsonl` and read it back. Why: nothing today records why a hold ended, so "why did my Mac sleep at 3am" is unanswerable, and #44 covers crashes but not holds.
-3. **Single-source the version** — generate `Policy.productVersion`, the menu plist, and the cask from one input, and fail `swift test` on drift. Why: `scripts/release.sh` patches only the plist, so a v0.1.0 build still reports `0.0.0` while the smoke test asserts exactly that.
-4. **A daemon status row in the menu with an install action** — show `daemon: running`, `not registered`, or `requires approval`, and offer `awake install` when it is missing. Why: a fresh install currently shows only "awake serve is not running", which names the symptom and not the fix.
-5. **Preview and confirm release-all** — make `awake off --all` support `--dry-run`, and have **Turn all off** name the other owners' holds before it releases them. Why: the unified hold list means one click ends a colleague's or an agent's long render, and it cannot be undone.
-6. **`awake status --watch`** — repaint the hold list on an interval until interrupted, with a `--once` default kept for scripts. Why: `status` is one-shot, and a terminal babysitting a long build is the second most common way to use awake.
-7. **Recently ended holds in the menu** — keep the last few ended holds with their end reason, dimmed under the live list. Why: an expired session simply disappears, so a hold that lapsed while you were away looks like one that was never taken.
-8. **An accessibility pass over the menu** — label the For/Until fields and the segmented control for VoiceOver, give the status item a label that includes the hold count, and add a UI test that walks the menu with the accessibility tree. Why: the form's fields are currently unlabeled numbers, and the UI suite queries identifiers, so nothing would catch a regression.
+1. **`awake doctor`** ([#64](https://github.com/WillCraig/awake/issues/64)) — one command that checks daemon reachability, LaunchAgent state, socket mode and owner, version agreement, and live `pmset` assertions, and prints a fix per failure. Why: it turns the manual production checks above and every future bug report into one repeatable command.
+2. **Single-source the version** ([#59](https://github.com/WillCraig/awake/issues/59)) — generate `Policy.productVersion`, the menu plist, and the cask from one input, and fail `swift test` on drift. Why: `scripts/release.sh` patches only the plist, so a v0.1.0 build would still report `0.0.0` from `awake --version`.
+3. **A bounded hold event log and `awake log`** ([#63](https://github.com/WillCraig/awake/issues/63)) — append create, release, expiry, clamp, and degraded transitions to a capped `events.jsonl` and read it back. Why: nothing today records why a hold ended, so "why did my Mac sleep at 3am" is unanswerable.
+4. **A daemon status row in the menu** ([#67](https://github.com/WillCraig/awake/issues/67)) — show `running`, `not registered`, or `waiting for approval`, with the command that fixes it. Why: a fresh install shows only "awake serve is not running", which names the symptom and not the fix.
+5. **Fix the waiting-file release** ([#58](https://github.com/WillCraig/awake/issues/58)) — a `--while-file` hold whose target does not exist yet is released after 10 seconds instead of waiting. Why: this is the main download flow, and the hold silently ends while the work is still running.
+6. **Preview and confirm release-all** ([#61](https://github.com/WillCraig/awake/issues/61)) — make `awake off --all` support `--dry-run`, and have **Turn all off** name the other owners' holds first. Why: the unified list means one click ends a colleague's or an agent's long render, and it cannot be undone.
+7. **`awake status --watch`** ([#66](https://github.com/WillCraig/awake/issues/66)) — repaint the hold list on an interval until interrupted. Why: `status` is one-shot, and babysitting a long build in a terminal is the second most common way to use awake.
+8. **An accessibility pass over the menu** ([#65](https://github.com/WillCraig/awake/issues/65)) — label the For/Until fields and the segmented control for VoiceOver, and give the status item a label with the hold count. Why: the form's fields are unlabeled numbers, and the UI suite queries identifiers, so nothing catches the regression.
+
+Two more are filed but not ranked above: [#62](https://github.com/WillCraig/awake/issues/62) is degraded-file recovery, which needs a decision first (see Later), and [#60](https://github.com/WillCraig/awake/issues/60) is the `awake setup` config-mangling bug, which is a correctness fix rather than a feature.
 
 ## Later
 
@@ -226,7 +228,7 @@ CLI `--while-file` already watches a directory to depth 2, up to 200 entries, an
 
 ### Degraded file holds should recover
 
-A file hold that hits `EPERM` or a TCC denial moves to `degraded` and drops its assertion, and the tick loop only expires it. Accepting a Files and Folders prompt should let the hold return to `active` on the next readable probe rather than staying degraded until its hard expiry. This is a behavior change, so it needs a decision about whether awake may re-take an assertion it deliberately gave up.
+[#62](https://github.com/WillCraig/awake/issues/62). A file hold that hits `EPERM` or a TCC denial moves to `degraded` and drops its assertion, and the tick loop only expires it. Accepting a Files and Folders prompt should let the hold return to `active` on the next readable probe rather than staying degraded until its hard expiry. This is a behavior change, so it needs a decision about whether awake may re-take an assertion it deliberately gave up.
 
 ### Lid closed, only with a helper that can undo itself
 
@@ -244,12 +246,22 @@ Still out. No CLI flag, no MCP field, no menu control. `PreventSystemSleep` in t
 
 | Issue | Where it sits |
 | --- | --- |
-| [#10](https://github.com/WillCraig/awake/issues/10) Developer ID and notary profile | Next 1. Will, at the Mac |
-| [#11](https://github.com/WillCraig/awake/issues/11) Draft v0.1.0 | Next 1, after #10. Version strings move with the tag |
-| [#12](https://github.com/WillCraig/awake/issues/12) Real cask | Next 2. Tap is still private |
-| [#13](https://github.com/WillCraig/awake/issues/13) Login item reboot | Next 3. Test a daemon hold |
-| [#14](https://github.com/WillCraig/awake/issues/14) Hermes hold | Next 4 |
-| [#16](https://github.com/WillCraig/awake/issues/16) Colleague pilot | Next 5 |
+| [#10](https://github.com/WillCraig/awake/issues/10) Developer ID and notary profile | Ship 1. Will, at the Mac |
+| [#11](https://github.com/WillCraig/awake/issues/11) Draft v0.1.0 | Ship 1, after #10. Version strings move with the tag |
+| [#12](https://github.com/WillCraig/awake/issues/12) Real cask | Ship 2. Tap is still private |
+| [#13](https://github.com/WillCraig/awake/issues/13) Login item reboot | Ship 3. Test a daemon hold |
+| [#14](https://github.com/WillCraig/awake/issues/14) Hermes hold | Ship 4 |
+| [#16](https://github.com/WillCraig/awake/issues/16) Colleague pilot | Ship 5 |
+| [#58](https://github.com/WillCraig/awake/issues/58) Waiting file released after 10s | Next 5. Bug |
+| [#59](https://github.com/WillCraig/awake/issues/59) Version drift | Next 2. Blocks #11 |
+| [#60](https://github.com/WillCraig/awake/issues/60) Setup mangles neighbor configs | Unranked. Correctness |
+| [#61](https://github.com/WillCraig/awake/issues/61) Release-all has no preview | Next 6 |
+| [#62](https://github.com/WillCraig/awake/issues/62) Degraded file hold never recovers | Later. Needs a decision |
+| [#63](https://github.com/WillCraig/awake/issues/63) Hold event log and `awake log` | Next 3 |
+| [#64](https://github.com/WillCraig/awake/issues/64) `awake doctor` | Next 1 |
+| [#65](https://github.com/WillCraig/awake/issues/65) Menu accessibility | Next 8 |
+| [#66](https://github.com/WillCraig/awake/issues/66) `awake status --watch` | Next 7 |
+| [#67](https://github.com/WillCraig/awake/issues/67) Daemon state in the menu | Next 4 |
 | [#41](https://github.com/WillCraig/awake/issues/41) Notify on start and end | Later |
 | [#44](https://github.com/WillCraig/awake/issues/44) MetricKit diagnostics | Later |
 | [#55](https://github.com/WillCraig/awake/issues/55) CLI first, MCP opt-in | Later |
