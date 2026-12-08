@@ -578,6 +578,15 @@ if [ "${#socket}" -gt 100 ]; then
   die "socket path is too long: $socket"
 fi
 
+echo "stamping git-derived version"
+if ! command -v bun >/dev/null 2>&1; then
+  die "smoke-hosted-macos.sh needs bun to stamp the git-derived version (AGENTS.md)"
+fi
+expected_version=$(bun "$root/scripts/version.ts" --print)
+expected_build=$(bun "$root/scripts/version.ts" --print-build-number)
+echo "expected version $expected_version (build $expected_build)"
+bun "$root/scripts/version.ts" --write-swift >/dev/null
+
 echo "building SwiftPM products"
 bin_dir=$(swift build --show-bin-path | tail -n 1)
 bash "$root/scripts/assemble-unsigned-app.sh" "$bin_dir" "$app"
@@ -585,10 +594,18 @@ awake="$app/Contents/MacOS/awake"
 
 echo "CLI without a server"
 version=$(run_text 0 "$awake" --version)
-case "$version" in
-  *0.0.0*) ;;
-  *) die "unexpected version: $version" ;;
-esac
+version_token=$(printf '%s' "$version" | awk '{print $NF}')
+if [ "$version_token" != "$expected_version" ]; then
+  die "unexpected version: $version (want $expected_version)"
+fi
+bundle_short=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
+if [ "$bundle_short" != "$expected_version" ]; then
+  die "bundle CFBundleShortVersionString is $bundle_short (want $expected_version)"
+fi
+bundle_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")
+if [ "$bundle_version" != "$expected_build" ]; then
+  die "bundle CFBundleVersion is $bundle_version (want $expected_build)"
+fi
 help_text=$(run_text 0 "$awake" --help)
 case "$help_text" in
   *serve*) ;;

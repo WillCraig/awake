@@ -2,7 +2,7 @@
 
 awake keeps a Mac from idle-sleeping for a named reason, then lets go. A person clicks a menu item or an agent calls a tool, one background process turns the live holds into IOKit power assertions, and the menu bar shows who is holding the Mac awake and why.
 
-macOS 14 or later, Swift 6. Install by building from source with `swift build -c release`, or from the private Homebrew tap (the checked-in cask is still a placeholder). **Status: in development**, version `0.0.0`. No release is published.
+macOS 14 or later, Swift 6. Install by building from source with `swift build -c release`, or from the private Homebrew tap (the checked-in cask is still a placeholder). **Status: in development**, version computed from git (see `AGENTS.md`; `bun scripts/version.ts --print`). No release is published.
 
 **Closing the lid can still sleep the Mac.** awake does not run `pmset` and does not write `SleepDisabled`. Low battery, the Apple menu Sleep command, and a thermal emergency still sleep the Mac. The menu leaves this as a disabled row titled "Closing the lid can still sleep this Mac", and none of the assertions awake creates survive a closed lid.
 
@@ -73,7 +73,7 @@ brew tap WillCraig/tap
 brew install --cask awake
 ```
 
-The checked-in cask is a placeholder (`version "0.0.0"`, zero sha256), so this path does not install a real app yet. See [packaging/homebrew/README.md](packaging/homebrew/README.md).
+The checked-in cask is a placeholder (`version "0.0.0"`, zero sha256); the tap copy is stamped from the release tag by `scripts/bump-homebrew-tap.sh`, so this path does not install a real app yet. See [packaging/homebrew/README.md](packaging/homebrew/README.md).
 
 ### 2. Start the daemon for the first time
 
@@ -147,6 +147,7 @@ Claude Code, Cursor, and Claude Desktop share that `mcpServers` shape; Codex use
 Swift 6 on macOS 14 or later:
 
 ```bash
+bun scripts/version.ts --write-swift # stamp the git-derived version (AGENTS.md); never hand-bump
 swift build            # debug
 swift build -c release # what the app bundle and cask use
 swift test             # core, CLI, daemon, MCP, and app-model tests
@@ -162,10 +163,11 @@ bash scripts/test-all.sh unit     # core, assertions, app model, preferences, an
 bash scripts/test-all.sh daemon   # daemon socket, persistence, and LaunchAgent guard tests
 bash scripts/test-all.sh cli      # CLI exit codes, commands, and agent setup tests
 bash scripts/test-all.sh mcp      # MCP server stdio end-to-end and edge-case tests
+bash scripts/test-all.sh version  # git-derived version calculation (bun test)
 bash scripts/test-all.sh swift    # full SwiftPM build and test suite
 bash scripts/test-all.sh smoke    # isolated macOS smoke test (safe with /Applications/Awake.app installed)
 bash scripts/test-all.sh ui       # macOS XCUITest suite for the menu bar app (UITests/AwakeUITests.xcodeproj)
-bash scripts/test-all.sh all      # runs checks + swift (plus smoke + ui on macOS)
+bash scripts/test-all.sh all      # runs checks + version + swift (plus smoke + ui on macOS)
 ```
 
 For repeated macOS UI test soak runs (e.g. 10/10 flake verification), run:
@@ -176,7 +178,7 @@ bash scripts/test-ui.sh --repeat 10
 
 On a clean CI Mac, `bash scripts/smoke-hosted-macos.sh` runs with strict global power-assertion checks; on a developer Mac with `/Applications/Awake.app` installed or the LaunchAgent loaded, pass `--isolated` (as `scripts/test-all.sh smoke` does).
 
-CI is [`.github/workflows/ci.yml`](.github/workflows/ci.yml): a portable run on `ubuntu-latest` and a macOS run with the smoke test. Signing, notarization, and the draft release are [docs/RELEASING.md](docs/RELEASING.md) and `.github/workflows/release.yml`, which only runs on a tag push or by hand.
+CI is [`.github/workflows/ci.yml`](.github/workflows/ci.yml): a portable run on `ubuntu-latest` and a macOS run with the smoke test. Both stamp the git-derived version with `bun scripts/version.ts --write-swift` and check it; a push to `main` is then tagged `vX.Y.Z` and the draft release is prepared. Signing, notarization, and the draft release are [docs/RELEASING.md](docs/RELEASING.md) and `.github/workflows/release.yml`, which runs when CI calls it with the tag, on a tag push, or by hand.
 
 ## More
 

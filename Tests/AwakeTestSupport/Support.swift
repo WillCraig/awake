@@ -113,6 +113,10 @@ public func buildProductFallbacks(name: String, start: URL) -> [String] {
     while current.path != "/" {
         paths.append(current.appendingPathComponent(".build/debug/\(name)").path)
         paths.append(current.appendingPathComponent(".build/out/Products/Debug/\(name)").path)
+        // Local builds use --scratch-path build/swiftpm (Apple job lock
+        // rule); CI uses the default .build. Search both layouts.
+        paths.append(current.appendingPathComponent("build/swiftpm/debug/\(name)").path)
+        paths.append(current.appendingPathComponent("build/swiftpm/out/Products/Debug/\(name)").path)
         let build = current.appendingPathComponent(".build")
         if let children = try? FileManager.default.contentsOfDirectory(at: build, includingPropertiesForKeys: nil) {
             for child in children {

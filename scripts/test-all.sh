@@ -11,10 +11,11 @@
 #   daemon  Daemon socket, persistence, and LaunchAgent guard tests
 #   cli     CLI parsing, exit codes, end-to-end commands, and agent setup tests
 #   mcp     MCP server stdio end-to-end and edge-case tests
+#   version Git-derived version calculation (bun test scripts/version.test.ts)
 #   swift   All SwiftPM test targets (runs on Linux and macOS)
 #   smoke   Isolated macOS smoke test (safe with installed Awake / LaunchAgent)
 #   ui      macOS XCUITest suite for the menu bar app
-#   all     checks + swift (and smoke + ui on macOS)
+#   all     checks + version + swift (and smoke + ui on macOS)
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -78,6 +79,15 @@ run_swift() {
   swift test
 }
 
+run_version() {
+  echo "==> version calculation (bun test)"
+  if ! command -v bun >/dev/null 2>&1; then
+    echo "version suite needs bun" >&2
+    exit 1
+  fi
+  bun test "$root/scripts/version.test.ts"
+}
+
 run_smoke() {
   if [ "$(uname -s)" != "Darwin" ]; then
     echo "smoke suite is macOS-only (this host is $(uname -s))." >&2
@@ -112,6 +122,9 @@ case "$suite" in
   mcp)
     run_swift_filter AwakeMCPTests
     ;;
+  version)
+    run_version
+    ;;
   swift)
     run_swift
     ;;
@@ -123,6 +136,7 @@ case "$suite" in
     ;;
   all)
     run_checks
+    run_version
     run_swift
     if [ "$(uname -s)" = "Darwin" ]; then
       run_smoke
@@ -132,11 +146,11 @@ case "$suite" in
     fi
     ;;
   -h|--help)
-    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
     ;;
   *)
     echo "unknown suite: $suite" >&2
-    echo "valid suites: checks, unit, daemon, cli, mcp, swift, smoke, ui, all" >&2
+    echo "valid suites: checks, unit, daemon, cli, mcp, version, swift, smoke, ui, all" >&2
     exit 1
     ;;
 esac

@@ -2,9 +2,18 @@
 # macos-latest runs that suite where the macOS SDK and IOKit exist, then
 # smoke-tests the unsigned app, the awake CLI, and the MCP server. The smoke
 # test always releases holds and kills the processes it starts. Do not add a
-# self-hosted runner here: a fork pull request runs this file. Release signing
-# is release.yml, which is not triggered by pull_request. There is no
+# self-hosted runner here: a fork pull request runs this file (the release
+# job below only calls the reusable release workflow on pushes to main, and
+# its jobs run on the self-hosted Mac declared in release.yml). Release
+# signing is release.yml, which is not triggered by pull_request. There is no
 # formatter or linter in the repo, so CI does not run one.
+#
+# Versioning (AGENTS.md): every job checks out full history (fetch-depth: 0)
+# because PATCH is a first-parent commit count, then runs
+# `bun scripts/version.ts --write-swift` before building. The tag job tags
+# every push to main vX.Y.Z and calls the release workflow with that tag
+# (a tag pushed with GITHUB_TOKEN would not trigger push:tags, so the call
+# is in-process instead of relying on the tag event).
 name: ci
 
 on:
@@ -27,6 +36,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - name: Reject case-only name collisions
         run: bash scripts/check-case-collisions.sh
       - name: Check hosted-runner policy
@@ -34,13 +45,19 @@ jobs:
       - name: Check smoke script syntax
         run: |
           bash -n scripts/assemble-unsigned-app.sh
+          bash -n scripts/bump-homebrew-tap.sh
           bash -n scripts/check-hosted-runners.sh
           bash -n scripts/ci-power.sh
           bash -n scripts/drop-ci-power-assertions.sh
+          bash -n scripts/release.sh
           bash -n scripts/smoke-hosted-macos.sh
           bash -n scripts/test-all.sh
           bash -n scripts/test-ui.sh
           python3 -m py_compile scripts/mcp_smoke.py
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
       - name: Install Swift
         working-directory: ${{ runner.temp }}
         run: |
@@ -60,10 +77,24 @@ jobs:
           echo "$home/bin" >> "$GITHUB_PATH"
           hash -r
           swift --version
+      # A clean checkout must compile with no generation step.
+      - name: Build (unstamped clean checkout)
+        run: swift build
+      - name: Generate version
+        run: bun scripts/version.ts --write-swift
       - name: Build
         run: swift build
       - name: Test
         run: swift test
+      - name: Version tests
+        run: bun test scripts/version.test.ts
+      - name: Check version
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          PR_BODY: ${{ github.event.pull_request.body || '' }}
+          BASE_REF: ${{ github.event.pull_request.base.ref && format('origin/{0}', github.event.pull_request.base.ref) || 'origin/main' }}
+        run: bun scripts/version.ts --check --check-built
 
   macos:
     name: macOS app, CLI, and MCP
@@ -71,14 +102,33 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - name: Reject case-only name collisions
         run: bash scripts/check-case-collisions.sh
       - name: Check hosted-runner policy
         run: bash scripts/check-hosted-runners.sh
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Build (unstamped clean checkout)
+        run: swift build
+      - name: Generate version
+        run: bun scripts/version.ts --write-swift
       - name: Build
         run: swift build
       - name: SwiftPM tests (app, CLI, MCP, daemon, core)
         run: swift test
+      - name: Version tests
+        run: bun test scripts/version.test.ts
+      - name: Check version
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          PR_BODY: ${{ github.event.pull_request.body || '' }}
+          BASE_REF: ${{ github.event.pull_request.base.ref && format('origin/{0}', github.event.pull_request.base.ref) || 'origin/main' }}
+        run: bun scripts/version.ts --check --check-built
       - name: Smoke unsigned app, CLI, and MCP
         run: bash scripts/smoke-hosted-macos.sh
       - name: Drop leftover keep-awake assertions
@@ -87,3 +137,65 @@ jobs:
           if [ -f scripts/drop-ci-power-assertions.sh ]; then
             bash scripts/drop-ci-power-assertions.sh
           fi
+
+  tag:
+    name: tag vX.Y.Z
+    needs: [unit, macos]
+    if: github.event_name == 'push' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Create annotated tag vX.Y.Z
+        id: tag
+        run: |
+          set -euo pipefail
+          VERSION=$(bun scripts/version.ts --print)
+          TAG="v${VERSION}"
+          SHA=$(git rev-parse HEAD)
+          echo "version ${VERSION} (${TAG}) on ${SHA}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          peeled=$(git ls-remote --tags origin "refs/tags/${TAG}^{}" | cut -f1 | head -n 1 || true)
+          if [ -n "$peeled" ]; then
+            if [ "$peeled" = "$SHA" ]; then
+              echo "tag ${TAG} already on ${SHA}; skipping (idempotent)"
+              exit 0
+            fi
+            echo "tag ${TAG} points to ${peeled}, not HEAD ${SHA}" >&2
+            exit 1
+          fi
+          obj=$(git ls-remote --tags origin "refs/tags/${TAG}" | cut -f1 | head -n 1 || true)
+          if [ -n "$obj" ]; then
+            if [ "$obj" = "$SHA" ]; then
+              echo "tag ${TAG} already on ${SHA}; skipping (idempotent)"
+              exit 0
+            fi
+            echo "tag ${TAG} exists but does not point to HEAD ${SHA} (object ${obj})" >&2
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${TAG}" -m "Awake ${VERSION}"
+          git push origin "${TAG}"
+          echo "pushed ${TAG}"
+
+  release:
+    name: release (draft, via reusable workflow)
+    needs: tag
+    if: github.event_name == 'push' && github.ref_name == 'main'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    secrets: inherit
