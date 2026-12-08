@@ -25,6 +25,10 @@ on:
         description: "Tag created by CI on main, such as v0.0.33."
         required: true
         type: string
+    secrets:
+      HOMEBREW_TAP_TOKEN:
+        description: "Token for bumping the private tap (optional; the tap step skips without it)."
+        required: false
 
 permissions:
   contents: write
