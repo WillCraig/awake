@@ -25,7 +25,7 @@
 
 ## Global constraints
 
-- CI runs on GitHub-hosted runners: `ubuntu-latest` for the portable tests and `macos-latest` for the IOKit tests plus a smoke test of the unsigned app, CLI, and MCP server (`.github/workflows/ci.yml`). The smoke test always releases its holds. Release signing stays on the self-hosted Mac (`runs-on: [self-hosted, macOS, ARM64]` in `.github/workflows/release.yml`). That workflow is a tag push or a manual run. It is not triggered by `pull_request`.
+- CI runs on GitHub-hosted runners: `ubuntu-latest` for the portable tests and `macos-latest` for the IOKit tests plus a smoke test of the unsigned app, CLI, and MCP server (`.github/workflows/ci.yml`). The smoke test always releases its holds. Release signing runs on a GitHub-hosted Mac (`runs-on: macos-15` in `.github/workflows/release.yml`). That workflow is a `v*` tag push or a manual dry run. It is not triggered by `pull_request`.
 - Commits are authored by Will Craig, `24501963+WillCraig@users.noreply.github.com`.
 - Anything that can raise a macOS permission prompt waits until Will is at the Mac. CI and unattended agents do not register a login item, request notifications, or touch `~/Desktop`, `~/Documents`, or `~/Downloads`.
 - Whether the repo stays private is pending the distribution decision in [#15](https://github.com/WillCraig/awake/issues/15). This plan does not record that decision. It does not change visibility or publish anything.
@@ -803,7 +803,7 @@ v1 does not schedule that helper, does not add the flag to the protocol, and doe
 
 ## 11. Testing
 
-CI runs on GitHub-hosted `ubuntu-latest` and `macos-latest`. See `.github/workflows/ci.yml`. The macOS job also builds an unsigned `Awake.app` and smoke-tests `awake`, `awake-daemon`, `awake mcp`, and `awake-mcp` against a private socket. Holds are capped at 45 seconds. The script releases them and kills those processes on the way out, including when a command fails, then checks `pmset -g assertions`. It does not call `awake install`. Launching `AwakeMenuBar` only checks that the process stays up without a sleep assertion; it does not click the status item. Release signing stays on the self-hosted Mac, and that workflow is not triggered by `pull_request`.
+CI runs on GitHub-hosted `ubuntu-latest` and `macos-latest`. See `.github/workflows/ci.yml`. The macOS job also builds an unsigned `Awake.app` and smoke-tests `awake`, `awake-daemon`, `awake mcp`, and `awake-mcp` against a private socket. Holds are capped at 45 seconds. The script releases them and kills those processes on the way out, including when a command fails, then checks `pmset -g assertions`. It does not call `awake install`. Launching `AwakeMenuBar` only checks that the process stays up without a sleep assertion; it does not click the status item. Release signing runs on a GitHub-hosted Mac (`release.yml`, `macos-15`) with a temporary keychain, and that workflow is not triggered by `pull_request`.
 
 ### 11.1 Unit tests
 
@@ -958,7 +958,7 @@ docs/PLAN.md
 6. **macOS 14.** Is dropping Ventura acceptable?
 7. **`awake off` with no flags.** Proposal: release only the default owner's holds. Should a bare `awake off` be a usage error so a script must pass `--id` or `--all`?
 8. **Owner names.** Free string, or a short list (`will`, `cursor`, `hermes`, `openclaw`, `grok-bot`) so the menu stays predictable?
-9. **Runner.** CI is GitHub-hosted. Release signing uses the self-hosted Mac and is not triggered by `pull_request`. Menu checks stay a manual session on Will's laptop.
+9. **Runner.** CI is GitHub-hosted. Release signing runs on a GitHub-hosted Mac and is not triggered by `pull_request`. Menu checks stay a manual session on Will's laptop.
 10. **M4 timing.** Are signing and notarization in the first implementation pass, or only after M0–M3 are useful on Will's machine?
 11. **Icon and copy.** Any preference over a template menu-bar symbol and the wording "Nothing is holding this Mac awake"?
 

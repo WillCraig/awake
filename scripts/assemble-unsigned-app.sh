@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stage the same Awake.app layout as scripts/release.sh, without signing.
-# Signing and notarization stay in scripts/release.sh on the self-hosted Mac.
+# Signing and notarization stay in scripts/release.sh on a GitHub-hosted Mac (or your own Mac).
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then

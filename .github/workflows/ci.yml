@@ -3,7 +3,7 @@
 # smoke-tests the unsigned app, the awake CLI, and the MCP server. The smoke
 # test always releases holds and kills the processes it starts. Do not add a
 # self-hosted runner here: a fork pull request runs this file. Release signing
-# is release.yml, which is not triggered by pull_request. There is no
+# is release.yml, which is GitHub-hosted too and not triggered by pull_request. There is no
 # formatter or linter in the repo, so CI does not run one.
 name: ci
 
