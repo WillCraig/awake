@@ -6,7 +6,7 @@ This file is current intent. [docs/PLAN.md](docs/PLAN.md) is the historical v1 p
 
 **Shipped** means the behavior is in this tree. It does not mean a second Mac has installed a signed build. That check is the open production list, [#10](https://github.com/WillCraig/awake/issues/10) through [#16](https://github.com/WillCraig/awake/issues/16).
 
-The version string is `0.0.0` (`Policy.productVersion` in `Sources/AwakeCore/Support.swift`, and `CFBundleShortVersionString` in `Sources/AwakeMenu/Info.plist`). `git tag` is empty. The GitHub releases list is empty.
+The version is git-derived, never hand-bumped: `VERSION` holds `MAJOR.MINOR` and the baseline, `scripts/version.ts` computes `PATCH` and the build number, and CI tags every commit on `main` as `vX.Y.Z` (see `AGENTS.md`). `Policy.productVersion` in `Sources/AwakeCore/Support.swift` reads the stamped `Sources/AwakeCore/GeneratedVersion.swift`, and the built bundle's `Info.plist` is stamped at build/release time; the checked-in plists carry only `0.0.0`/`0` placeholders. At the `ccd6eed` snapshot the version was still the hardcoded `0.0.0`, `git tag` was empty, and the GitHub releases list was empty.
 
 ## Distribution, as it stands
 
@@ -127,19 +127,19 @@ If the daemon is down and a LaunchAgent is already approved, the client kickstar
 
 ### Packaging that exists
 
-`scripts/release.sh` and `.github/workflows/release.yml` build a Developer ID signed, notarized, stapled app and attach `Awake-<version>.dmg`, `.zip`, and `.sha256` to a **draft** GitHub Release. A draft is not published. The script patches `CFBundleShortVersionString` and `CFBundleVersion` in the assembled bundle only; `Policy.productVersion` stays `0.0.0`, so a v0.1.0 build would still answer `0.0.0` to `awake --version` and to MCP `serverInfo.version`. `scripts/smoke-hosted-macos.sh` asserts the version is `0.0.0`, so it fails the moment that constant is bumped.
+`scripts/release.sh` and `.github/workflows/release.yml` build a Developer ID signed, notarized, stapled app and attach `Awake-<version>.dmg`, `.zip`, and `.sha256` to a **draft** GitHub Release. A draft is not published. The version is git-derived (`VERSION` plus `scripts/version.ts`, see `AGENTS.md`): CI stamps it into `Sources/AwakeCore/GeneratedVersion.swift` before building, so `awake --version`, MCP `serverInfo.version`, and the assembled bundle's `CFBundleShortVersionString`/`CFBundleVersion` all report the same computed version, and `scripts/smoke-hosted-macos.sh` asserts exactly that.
 
 `docs/RELEASING.md` still says the release Mac's keychain has an Apple Development certificate only, which cannot be notarized. [#10](https://github.com/WillCraig/awake/issues/10) is that one-time step.
 
 `packaging/Awake.entitlements` is empty. The release script refuses the file if it contains `com.apple.security.app-sandbox`.
 
-`packaging/homebrew/Casks/awake.rb` is `version "0.0.0"` with a zero sha256. `scripts/bump-homebrew-tap.sh` updates `WillCraig/homebrew-tap` when `HOMEBREW_TAP_TOKEN` is set, and skips when it is not. `brew install --cask awake` cannot deliver a real app from this cask.
+`packaging/homebrew/Casks/awake.rb` is a placeholder (`version "0.0.0"`, zero sha256). `scripts/bump-homebrew-tap.sh` stamps the release tag's version and sha256 into `WillCraig/homebrew-tap` when `HOMEBREW_TAP_TOKEN` is set, and skips when it is not; the checked-in cask is never hand-edited. `brew install --cask awake` cannot deliver a real app from this cask.
 
 Minimum system is macOS 14. Bundle id is `com.willcraig.awake`. License is MIT.
 
 ### Tests and CI
 
-`.github/workflows/ci.yml` runs on GitHub-hosted runners only: `ubuntu-latest` for the portable SwiftPM suite, `macos-latest` for that suite plus `scripts/smoke-hosted-macos.sh`. The smoke test builds the same unsigned `Awake.app` layout as the release, drives the CLI and both MCP entry points against an isolated socket, and reaps the menu bar the daemon opens ([#54](https://github.com/WillCraig/awake/pull/54)). `scripts/test-all.sh` adds the XCUITest suite in `UITests/` for a Mac.
+`.github/workflows/ci.yml` runs on GitHub-hosted runners only: `ubuntu-latest` for the portable SwiftPM suite, `macos-latest` for that suite plus `scripts/smoke-hosted-macos.sh`. Both stamp and check the git-derived version (`AGENTS.md`), and a push to `main` is tagged `vX.Y.Z` and called through to the release workflow. The smoke test builds the same unsigned `Awake.app` layout as the release, drives the CLI and both MCP entry points against an isolated socket, and reaps the menu bar the daemon opens ([#54](https://github.com/WillCraig/awake/pull/54)). `scripts/test-all.sh` adds the XCUITest suite in `UITests/` for a Mac.
 
 ## Limits that stay
 
@@ -159,13 +159,13 @@ These are the open production issues. They need a human at a Mac, so they are no
 
 [#10](https://github.com/WillCraig/awake/issues/10), then [#11](https://github.com/WillCraig/awake/issues/11). Will creates the Developer ID Application certificate for team `R956U7L6NL` and the `awake-notary` keychain profile. An agent cannot do this.
 
-Then tag `v0.1.0` and leave the GitHub Release as a draft. Fix the version single-sourcing first ([#59](https://github.com/WillCraig/awake/issues/59), Next 2 below); a draft named 0.1.0 that still reports `0.0.0` from `awake --version` is the wrong artifact.
+Then let CI tag the next commit on `main` (`vX.Y.Z`, see `AGENTS.md`) and leave the draft GitHub Release as a draft. A `0.1.0` release specifically needs a deliberate `MINOR` bump first (Will changes `VERSION` with a `version-bump` label or note); version single-sourcing is shipped in [#69](https://github.com/WillCraig/awake/issues/69), so a draft now reports the same version from `awake --version`, MCP, and the bundle.
 
 Done when `xcrun stapler validate` passes, `spctl` accepts the app on the release Mac, and the draft contains the dmg, zip, and sha256. The release stays unpublished.
 
 ### 2. Cask points at that zip
 
-[#12](https://github.com/WillCraig/awake/issues/12). Replace the `0.0.0` version and the zero sha256 in `packaging/homebrew/Casks/awake.rb`, and bump the tap with `scripts/bump-homebrew-tap.sh`.
+[#12](https://github.com/WillCraig/awake/issues/12). Bump the tap with `scripts/bump-homebrew-tap.sh`, which stamps the release tag's version from the tag (never hand-edit the checked-in cask).
 
 The tap repository is still private, so a clean `brew tap WillCraig/tap && brew install --cask awake` still needs a token that can read it. Record whether that token path works. Do not treat a successful token install as a public install.
 
@@ -194,7 +194,7 @@ Done when `pmset -g assertions` shows `PreventUserIdleSystemSleep` owned by `awa
 Order is value divided by risk, highest first. Each line says why the item is worth doing. Items 2, 5, 6, and 8 are fixes for behavior that is already wrong; the rest are new surface.
 
 1. **`awake doctor`** ([#64](https://github.com/WillCraig/awake/issues/64)) — one command that checks daemon reachability, LaunchAgent state, socket mode and owner, version agreement, and live `pmset` assertions, and prints a fix per failure. Why: it turns the manual production checks above and every future bug report into one repeatable command.
-2. **Single-source the version** ([#59](https://github.com/WillCraig/awake/issues/59)) — generate `Policy.productVersion`, the menu plist, and the cask from one input, and fail `swift test` on drift. Why: `scripts/release.sh` patches only the plist, so a v0.1.0 build would still report `0.0.0` from `awake --version`.
+2. **Single-source the version** ([#59](https://github.com/WillCraig/awake/issues/59)) — **done by [#69](https://github.com/WillCraig/awake/issues/69)**: `VERSION` is the one checked-in input, `scripts/version.ts` computes the version, and CI stamps and checks every build so `Policy.productVersion`, the bundle plist, and `--version` agree. Why it mattered: `scripts/release.sh` used to patch only the plist, so a tagged build would still report `0.0.0` from `awake --version`.
 3. **A bounded hold event log and `awake log`** ([#63](https://github.com/WillCraig/awake/issues/63)) — append create, release, expiry, clamp, and degraded transitions to a capped `events.jsonl` and read it back. Why: nothing today records why a hold ended, so "why did my Mac sleep at 3am" is unanswerable.
 4. **A daemon status row in the menu** ([#67](https://github.com/WillCraig/awake/issues/67)) — show `running`, `not registered`, or `waiting for approval`, with the command that fixes it. Why: a fresh install shows only "awake serve is not running", which names the symptom and not the fix.
 5. **Fix the waiting-file release** ([#58](https://github.com/WillCraig/awake/issues/58)) — a `--while-file` hold whose target does not exist yet is released after 10 seconds instead of waiting. Why: this is the main download flow, and the hold silently ends while the work is still running.

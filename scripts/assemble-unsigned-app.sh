@@ -30,6 +30,19 @@ for name in awake awake-daemon awake-mcp AwakeMenuBar; do
 done
 
 cp "$root/Sources/AwakeMenu/Info.plist" "$app/Contents/Info.plist"
+# Stamp the bundle with the git-derived version and build number
+# (AGENTS.md). The checked-in plist carries only 0.0.0/0 placeholders.
+if ! command -v bun >/dev/null 2>&1; then
+  echo "assemble-unsigned-app.sh needs bun to stamp CFBundleShortVersionString (AGENTS.md)" >&2
+  exit 1
+fi
+stamp_version=$(bun "$root/scripts/version.ts" --print)
+stamp_build=$(bun "$root/scripts/version.ts" --print-build-number)
+plist_buddy=/usr/libexec/PlistBuddy
+"$plist_buddy" -c "Delete :CFBundleShortVersionString" "$app/Contents/Info.plist" 2> /dev/null || true
+"$plist_buddy" -c "Add :CFBundleShortVersionString string ${stamp_version}" "$app/Contents/Info.plist"
+"$plist_buddy" -c "Delete :CFBundleVersion" "$app/Contents/Info.plist" 2> /dev/null || true
+"$plist_buddy" -c "Add :CFBundleVersion string ${stamp_build}" "$app/Contents/Info.plist"
 cp "$root/App/Awake/Library/LaunchAgents/com.willcraig.awake.daemon.plist" \
   "$app/Contents/Library/LaunchAgents/com.willcraig.awake.daemon.plist"
 cp "$root/skills/awake/SKILL.md" "$app/Contents/Resources/skills/awake/SKILL.md"

@@ -19,14 +19,31 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   die "scripts/release.sh signs and notarizes on macOS. This machine is $(uname -s)."
 fi
 
+# The version is git-derived (AGENTS.md): VERSION holds MAJOR.MINOR and
+# the baseline, scripts/version.ts computes PATCH and the build number.
+# Never hand-bump; the tag is created by CI on every push to main and
+# must equal the computed version.
+if ! command -v bun >/dev/null 2>&1; then
+  die "scripts/release.sh needs bun to compute the git-derived version (AGENTS.md)."
+fi
+version=$(bun "$root/scripts/version.ts" --print)
+build_number=$(bun "$root/scripts/version.ts" --print-build-number)
+echo "Releasing Awake ${version} (build ${build_number})"
+bun "$root/scripts/version.ts" --write-swift >/dev/null
+
 tag="${1:-${RELEASE_TAG:-}}"
 if [[ -z "$tag" && "${GITHUB_REF:-}" == refs/tags/v* ]]; then
   tag="${GITHUB_REF#refs/tags/}"
 fi
-if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  die "Usage: scripts/release.sh vX.Y.Z (or push a v* tag, or pass the tag to the release workflow)."
+if [[ -z "$tag" ]]; then
+  tag="v${version}"
 fi
-version="${tag#v}"
+if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  die "Usage: scripts/release.sh [vX.Y.Z] (tag must equal the git-derived version, or push to main and let CI tag)."
+fi
+if [[ "$tag" != "v${version}" ]]; then
+  die "Tag ${tag} does not match the git-derived version v${version}. Never hand-bump; let CI tag main."
+fi
 
 if [[ ! -f "$entitlements" ]]; then
   die "Missing $entitlements"
@@ -103,7 +120,7 @@ plist_buddy=/usr/libexec/PlistBuddy
 "$plist_buddy" -c "Delete :CFBundleShortVersionString" "$app/Contents/Info.plist" 2> /dev/null || true
 "$plist_buddy" -c "Add :CFBundleShortVersionString string ${version}" "$app/Contents/Info.plist"
 "$plist_buddy" -c "Delete :CFBundleVersion" "$app/Contents/Info.plist" 2> /dev/null || true
-"$plist_buddy" -c "Add :CFBundleVersion string ${version}" "$app/Contents/Info.plist"
+"$plist_buddy" -c "Add :CFBundleVersion string ${build_number}" "$app/Contents/Info.plist"
 "$plist_buddy" -c "Delete :CFBundleInfoDictionaryVersion" "$app/Contents/Info.plist" 2> /dev/null || true
 "$plist_buddy" -c "Add :CFBundleInfoDictionaryVersion string 6.0" "$app/Contents/Info.plist"
 

@@ -3,7 +3,8 @@ import Foundation
 
 public enum Policy {
     public static let version = 1
-    public static let productVersion = "0.0.0"
+    public static let productVersion = AwakeGeneratedVersion.version
+    public static let buildNumber = AwakeGeneratedVersion.buildNumber
     public static let absoluteMaxSeconds = 12 * 60 * 60
     public static let defaultHardMaxSeconds = 2 * 60 * 60
     public static let defaultLeaseSeconds = 60

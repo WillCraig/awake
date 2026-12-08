@@ -312,7 +312,12 @@ import Glibc
 
     let version = try runSplit(client, ["--version"], environment: baseEnv)
     #expect(version.status == 0)
-    #expect(version.stdout.contains("0.0.0"))
+    // The binary reports the git-derived stamp (scripts/version.ts) or
+    // the clearly marked placeholder on an unstamped clean checkout.
+    let versionToken = version.stdout.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").last.map(String.init) ?? ""
+    let parts = versionToken.split(separator: ".", omittingEmptySubsequences: false)
+    let isThreePart = parts.count == 3 && parts.allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isNumber) }
+    #expect(versionToken == "0.0.0-unstamped" || isThreePart, "--version reported \(version.stdout)")
 
     let emptyStatus = try runSplit(client, ["status"], environment: baseEnv)
     #expect(emptyStatus.status == 0)

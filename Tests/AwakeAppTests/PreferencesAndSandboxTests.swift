@@ -120,13 +120,48 @@ private func repoRoot(from filePath: String = #filePath) -> URL {
     #expect(root["CFBundleDisplayName"] as? String == "Awake")
     #expect(root["CFBundleExecutable"] as? String == "AwakeMenuBar")
     #expect(root["CFBundlePackageType"] as? String == "APPL")
-    #expect(root["CFBundleShortVersionString"] as? String == Policy.productVersion)
-    #expect(root["CFBundleVersion"] as? String == Policy.productVersion)
+    // Checked-in plists carry only obviously-fake placeholders; the built
+    // bundle is stamped with the git-derived version and build number at
+    // build/release time (scripts/version.ts, AGENTS.md). Never hand-bump.
+    #expect(root["CFBundleShortVersionString"] as? String == "0.0.0")
+    #expect(root["CFBundleVersion"] as? String == "0")
     #expect(root["CFBundleInfoDictionaryVersion"] as? String == "6.0")
     #expect(root["LSMinimumSystemVersion"] as? String == "14.0")
     #expect(root["LSUIElement"] as? Bool == true)
     let appNapKey = "NSAppSl" + "eepDisabled"
     #expect(root[appNapKey] as? Bool == true)
+}
+
+@Test func productVersionComesFromTheGitDerivedStamp() throws {
+    // A fresh clone compiles against the tracked placeholder; CI stamps
+    // the real version with `bun scripts/version.ts --write-swift` before
+    // building. Either state is valid here; any other hardcoded string
+    // fails. The Bun --check is strict about which state a build reports.
+    let majorMinor = try versionMajorMinor()
+    if Policy.productVersion == "0.0.0-unstamped" {
+        #expect(Policy.buildNumber == "0")
+    } else {
+        #expect(Policy.productVersion.hasPrefix("\(majorMinor)."), "productVersion \(Policy.productVersion) must start with MAJOR_MINOR \(majorMinor)")
+        #expect(isThreePartVersion(Policy.productVersion), "productVersion \(Policy.productVersion) must be MAJOR.MINOR.PATCH")
+        #expect(Policy.buildNumber != "0" && Policy.buildNumber.allSatisfy(\.isNumber), "buildNumber \(Policy.buildNumber) must be a stamped count")
+    }
+}
+
+private func versionMajorMinor() throws -> String {
+    let text = try String(contentsOf: repoRoot().appendingPathComponent("VERSION"), encoding: .utf8)
+    for line in text.split(separator: "\n") {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("MAJOR_MINOR=") {
+            return String(trimmed.dropFirst("MAJOR_MINOR=".count))
+        }
+    }
+    Issue.record("VERSION is missing MAJOR_MINOR")
+    return "0.0"
+}
+
+private func isThreePartVersion(_ version: String) -> Bool {
+    let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+    return parts.count == 3 && parts.allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isNumber) }
 }
 
 @Test func menuBarHoldsIndefinitelyAndTurnAllOffFlow() throws {
